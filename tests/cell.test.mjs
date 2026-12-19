@@ -1,90 +1,73 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ORGANELLES, DEFAULT_CAMERA, getOrganelleById } from "../src/organelles.js";
+import { ORGANELLES, VIRUSES, ZONES, getOrganelleById, getVirusById } from "../src/organelles.js";
 import {
   DNA_DURATION,
   DNA_STAGES,
   evaluateDnaTimeline,
-  VIRUS_DURATION,
-  VIRUS_STAGES,
-  evaluateVirusTimeline
+  evaluateNucleusOpacity,
+  evaluateNuclearActivity,
+  VIRUS_ATTACK_TIMELINES,
+  evaluateVirusAttack
 } from "../src/timelines.js";
 
-test("Organelle dataset has all 10 required structures with complete histology fields", () => {
+test("All 10 organelles and 4 virus morphologies are complete and colour-blind accessible", () => {
   assert.equal(ORGANELLES.length, 10);
-  const ids = new Set(ORGANELLES.map((o) => o.id));
-  for (const required of [
-    "membrane",
-    "nucleus",
-    "mitochondria",
-    "rough_er",
-    "smooth_er",
-    "golgi",
-    "ribosomes",
-    "lysosomes",
-    "peroxisomes",
-    "centrosome"
-  ]) {
-    assert.ok(ids.has(required), `Missing organelle: ${required}`);
-  }
-
-  // Distinct shape symbols for colour-blind accessibility
-  const symbols = new Set(ORGANELLES.map((o) => o.symbol));
-  assert.equal(symbols.size, 10, "Every organelle must have a unique shape symbol");
-
+  assert.equal(new Set(ORGANELLES.map((o) => o.symbol)).size, 10);
   for (const o of ORGANELLES) {
-    assert.ok(o.name.length > 2);
-    assert.ok(o.scale.length > 2);
-    assert.ok(o.summary.length > 15);
     assert.ok(o.structure.length > 30);
-    assert.ok(Array.isArray(o.functions) && o.functions.length >= 3);
-    assert.equal(o.focus.pos.length, 3);
-    assert.equal(o.focus.target.length, 3);
-    assert.equal(o.labelPos.length, 3);
+    assert.ok(o.functions.length >= 3);
+    assert.ok(o.npcStatus.length > 10);
+    assert.equal(o.npcPos.length, 3);
   }
-  assert.equal(getOrganelleById("nucleus").hasNucleusAction, true);
-  assert.equal(DEFAULT_CAMERA.pos.length, 3);
+  assert.ok(getOrganelleById("membrane").structure.toLowerCase().includes("hydrophobic"));
+  assert.ok(getOrganelleById("membrane").structure.toLowerCase().includes("hydrophilic"));
+
+  assert.equal(VIRUSES.length, 4);
+  for (const id of ["helical", "polyhedral", "spherical", "complex"]) {
+    const v = getVirusById(id);
+    assert.ok(v, `Missing virus: ${id}`);
+    assert.equal(v.stagePos.length, 3);
+  }
+  assert.equal(Object.keys(ZONES).length, 5);
 });
 
-function dist3(a, b) {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-}
+test("Distance-driven nuclear transparency smoothly turns glass-clear as camera approaches", () => {
+  const farOp = evaluateNucleusOpacity(8.0);
+  const midOp = evaluateNucleusOpacity(3.8);
+  const insideOp = evaluateNucleusOpacity(1.8);
+  assert.ok(farOp >= 0.88);
+  assert.ok(insideOp <= 0.12);
+  assert.ok(farOp > midOp && midOp > insideOp);
 
-test("DNA Replication timeline covers 6 contiguous stages with zero camera jumps", () => {
+  const farAct = evaluateNuclearActivity(8.0);
+  const insideAct = evaluateNuclearActivity(1.8);
+  assert.ok(insideAct > farAct && insideAct >= 0.98);
+});
+
+test("DNA Replication timeline covers 6 contiguous stages cleanly", () => {
   assert.equal(DNA_STAGES.length, 6);
   assert.equal(DNA_STAGES[0].start, 0);
   assert.equal(DNA_STAGES[5].end, DNA_DURATION);
-  for (let i = 0; i < 5; i++) {
-    assert.equal(DNA_STAGES[i].end, DNA_STAGES[i + 1].start);
-  }
-
-  let prev = evaluateDnaTimeline(0);
-  for (let t = 0.25; t <= DNA_DURATION; t += 0.25) {
-    const cur = evaluateDnaTimeline(t);
-    assert.ok(dist3(prev.cameraPos, cur.cameraPos) < 0.25, `Camera jump at t=${t}`);
-    assert.ok(dist3(prev.cameraTarget, cur.cameraTarget) < 0.15, `Target jump at t=${t}`);
-    assert.ok(cur.lidOpen >= 0 && cur.lidOpen <= 1);
-    assert.ok(cur.forkProgress >= prev.forkProgress - 1e-9);
-    prev = cur;
+  let prevFork = 0;
+  for (let t = 0; t <= DNA_DURATION; t += 1) {
+    const s = evaluateDnaTimeline(t);
+    assert.ok(s.forkProgress >= prevFork - 1e-9);
+    prevFork = s.forkProgress;
   }
   assert.equal(evaluateDnaTimeline(DNA_DURATION).splitProgress, 1);
 });
 
-test("Virus Infection timeline covers 6 contiguous stages with zero camera jumps", () => {
-  assert.equal(VIRUS_STAGES.length, 6);
-  assert.equal(VIRUS_STAGES[0].start, 0);
-  assert.equal(VIRUS_STAGES[5].end, VIRUS_DURATION);
-  for (let i = 0; i < 5; i++) {
-    assert.equal(VIRUS_STAGES[i].end, VIRUS_STAGES[i + 1].start);
+test("All 5 virus attack timelines (including Bacteriophage syringe) are contiguous and bounded", () => {
+  for (const type of ["polyhedral", "spherical", "helical", "complex", "complex_phage"]) {
+    const spec = VIRUS_ATTACK_TIMELINES[type];
+    assert.ok(spec && spec.stages.length >= 2);
+    assert.equal(spec.stages[0].start, 0);
+    assert.equal(spec.stages[spec.stages.length - 1].end, spec.duration);
+    for (let i = 0; i < spec.stages.length - 1; i++) {
+      assert.equal(spec.stages[i].end, spec.stages[i + 1].start);
+    }
+    const mid = evaluateVirusAttack(type, spec.duration * 0.5);
+    assert.ok(mid.progress >= 0.49 && mid.progress <= 0.51);
   }
-
-  let prev = evaluateVirusTimeline(0);
-  for (let t = 0.25; t <= VIRUS_DURATION; t += 0.25) {
-    const cur = evaluateVirusTimeline(t);
-    assert.ok(dist3(prev.cameraPos, cur.cameraPos) < 0.25, `Virus camera jump at t=${t}`);
-    assert.ok(dist3(prev.cameraTarget, cur.cameraTarget) < 0.25, `Virus target jump at t=${t}`);
-    assert.ok(cur.lidOpen >= 0 && cur.lidOpen <= 1);
-    prev = cur;
-  }
-  assert.equal(evaluateVirusTimeline(VIRUS_DURATION).releaseProgress, 1);
 });

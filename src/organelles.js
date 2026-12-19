@@ -1,7 +1,7 @@
 /**
- * Organelle metadata grounded in Junqueira's Basic Histology: Text and Atlas
- * and standard human cell biology. Plain Australian English, colour-blind
- * accessible via distinct shape symbols and numbered IDs.
+ * Organelle, bilayer, virus, and zone metadata for The Human Cell v2.
+ * Grounded in Junqueira's Basic Histology: Text and Atlas and modern cell biology.
+ * Plain Australian English; colour-blind accessible via unique shape symbols & IDs.
  */
 
 export const ORGANELLES = [
@@ -9,41 +9,47 @@ export const ORGANELLES = [
     id: "membrane",
     num: "01",
     symbol: "◎",
-    name: "Plasma Membrane",
-    category: "Cell Boundary",
+    name: "Plasma Membrane & Bilayer",
+    category: "Selective Boundary",
     scale: "7.5–10 nm thick · Cell Ø ~10–30 µm",
-    accent: "#63d2c6",
-    summary: "A flexible phospholipid bilayer that encloses the cell and controls what enters and leaves.",
+    accent: "#5eead4",
+    summary: "A double layer of phospholipids whose hydrophilic heads and hydrophobic tails decide what can enter or leave the cell.",
     structure:
-      "Two layers of phospholipid molecules arranged tail-to-tail, stabilised by cholesterol and studded with transmembrane protein channels, pumps, and surface glycoprotein receptors (the glycocalyx).",
+      "Two sheets of phospholipids arranged tail-to-tail: water-loving (hydrophilic) phosphate heads face the watery outside and inside, while water-fearing (hydrophobic) fatty-acid tails form an oily core stabilised by cholesterol and pierced by transmembrane channel proteins and surface receptors.",
     functions: [
-      "Forms a selective physical barrier separating the cell's interior from extracellular fluid.",
-      "Transports ions and nutrients through specialised protein channels and active pumps.",
-      "Receives chemical signals via surface receptors — the same receptors viruses can exploit to dock.",
-      "Allows endocytosis (engulfing particles) and exocytosis (releasing packaged molecules)."
+      "Hydrophobic core blocks large or charged polar molecules (like ions and glucose) from slipping straight through.",
+      "Tiny uncharged gases (O₂, CO₂) diffuse freely across the phospholipid bilayer.",
+      "Transmembrane channel & carrier proteins act as selective gates for ions and water-soluble nutrients.",
+      "Surface glycoprotein receptors sense chemical signals — and can be exploited by viruses to dock."
     ],
-    focus: { pos: [8.8, 5.2, 8.8], target: [0.0, -0.4, 0.0] },
-    labelPos: [4.85, 0.35, 1.35]
+    focus: { pos: [2.75, 1.55, 7.65], target: [1.53, 0.22, 4.60] },
+    npcPos: [1.53, 0.92, 4.60],
+    npcRadius: 4.5,
+    npcStatus: "Hydrophobic tails blocking polar ions — only channel proteins let them pass",
+    npcActionLabel: "Inspect Bilayer"
   },
   {
     id: "nucleus",
     num: "02",
     symbol: "◉",
-    name: "Nucleus & Nucleolus",
+    name: "Nucleus & Nuclear Machinery",
     category: "Genetic Command",
     scale: "5–10 µm diameter",
     accent: "#a78bfa",
-    summary: "The cell's genetic vault, housing nearly all human DNA and coordinating gene expression.",
+    summary: "The cell's genetic vault. Fly closer and its double-layered walls turn transparent to reveal live DNA replication and transcription.",
     structure:
-      "Enclosed by a double-layered nuclear envelope perforated by octagonal Nuclear Pore Complexes (NPCs) and reinforced by the nuclear lamina. Inside sit euchromatin (active DNA), heterochromatin (condensed DNA), and the dense nucleolus.",
+      "Enclosed by a continuous double-layered nuclear envelope studded with octagonal Nuclear Pore Complexes (NPCs) and reinforced inside by the nuclear lamina. Inside sit loose active euchromatin, condensed peripheral heterochromatin, and the dense nucleolus.",
     functions: [
-      "Protects 46 chromosomes (~2 metres of DNA packed into a microscopic sphere) from cytoplasmic damage.",
-      "Copies the entire genome accurately during S-phase via semi-conservative DNA replication.",
-      "Transcribes DNA into messenger RNA (mRNA) to instruct protein synthesis.",
-      "Assembles ribosomal subunits inside the nucleolus and exports them through nuclear pores."
+      "Protects 46 chromosomes (~2 metres of DNA) while exchanging RNA and proteins selectively through Nuclear Pore Complexes.",
+      "Copies the entire genome accurately during S-phase via Helicase, Primase, DNA Polymerases (leading & lagging Okazaki strands), and Ligase.",
+      "Transcribes active genes into messenger RNA (mRNA) via RNA Polymerase II, exporting transcripts out through nuclear pores.",
+      "Assembles ribosomal subunits inside the nucleolus for export to the cytoplasm."
     ],
-    focus: { pos: [3.2, 2.35, 3.6], target: [0.0, -0.25, 0.0] },
-    labelPos: [0.0, 1.65, 0.0],
+    focus: { pos: [0.25, 0.65, 2.55], target: [0.0, -0.25, 0.0] },
+    npcPos: [0.0, 1.45, 0.0],
+    npcRadius: 4.4,
+    npcStatus: "Fly closer to phase through the nuclear envelope & activate DNA machinery",
+    npcActionLabel: "Watch DNA Steps →",
     hasNucleusAction: true
   },
   {
@@ -51,20 +57,23 @@ export const ORGANELLES = [
     num: "03",
     symbol: "⬢",
     name: "Mitochondria",
-    category: "Energy Production",
+    category: "ATP Powerhouse",
     scale: "0.5–1 µm wide · 1–4 µm long",
     accent: "#f59e0b",
-    summary: "Double-membraned powerhouses that convert nutrients into ATP, the cell's energy currency.",
+    summary: "Living power plants whose folded inner cristae house spinning ATP Synthase turbines fuelled by a proton (H⁺) gradient.",
     structure:
-      "A smooth outer membrane surrounds a deeply folded inner membrane whose shelf-like infoldings (cristae) vastly increase surface area around a central enzyme-rich matrix containing its own circular mitochondrial DNA.",
+      "A smooth outer membrane encloses an intermembrane space and a deeply folded inner membrane (cristae) packed with electron-transport complexes and ATP Synthase turbines, surrounding an enzyme-rich matrix with its own circular mitochondrial DNA (mtDNA) and mitoribosomes.",
     functions: [
-      "Generates most of the cell's adenosine triphosphate (ATP) via oxidative phosphorylation.",
-      "Runs the citric acid (Krebs) cycle and fatty acid breakdown inside the inner matrix.",
-      "Helps regulate intracellular calcium levels and cellular heat production.",
-      "Triggers programmed cell death (apoptosis) when a cell is severely damaged."
+      "Pumps H⁺ protons across the inner cristae membrane to build an electrochemical gradient.",
+      "Spins ATP Synthase molecular turbines to forge ATP — the cell's rechargeable energy currency.",
+      "Runs the citric acid (Krebs) cycle and fatty-acid oxidation inside the matrix.",
+      "Replicates its own circular mtDNA and helps regulate calcium signalling and apoptosis."
     ],
-    focus: { pos: [4.6, 2.1, -3.5], target: [2.55, -0.55, -1.85] },
-    labelPos: [2.85, 0.35, -2.05]
+    focus: { pos: [4.25, 1.05, -3.15], target: [2.65, -0.45, -1.85] },
+    npcPos: [2.65, 0.35, -1.85],
+    npcRadius: 3.8,
+    npcStatus: "ATP Synthase spinning on cristae — forging ATP from the H⁺ gradient",
+    npcActionLabel: "Inspect Mitochondrion"
   },
   {
     id: "rough_er",
@@ -74,17 +83,20 @@ export const ORGANELLES = [
     category: "Protein Synthesis",
     scale: "Cisternae ~20–50 nm lumen",
     accent: "#38bdf8",
-    summary: "Ribosome-studded membrane sheets wrapped around the nucleus that build and fold proteins.",
+    summary: "Ribosome-studded membrane sheets continuous with the outer nuclear envelope that build and fold proteins.",
     structure:
-      "Interconnected flattened sacs (cisternae) continuous with the outer nuclear envelope, covered on their outer surface with bound polyribosomes that give the organelle its granular appearance under an electron microscope.",
+      "Interconnected flattened sacs (cisternae) wrapping around the nucleus, studded on their cytosolic surface with bound polyribosomes that thread newly made polypeptide chains into the lumen.",
     functions: [
       "Synthesises proteins destined for secretion, the plasma membrane, or lysosomes.",
-      "Folds nascent polypeptide chains into accurate 3D shapes with chaperone proteins.",
-      "Adds initial sugar chains (glycosylation) and checks quality before export.",
+      "Folds polypeptide chains into exact 3D shapes with molecular chaperones.",
+      "Adds initial sugar tags (glycosylation) and checks quality before export.",
       "Packages finished proteins into transport vesicles bound for the Golgi apparatus."
     ],
-    focus: { pos: [-4.2, 2.6, -3.4], target: [-1.85, -0.40, -1.35] },
-    labelPos: [-2.45, 0.65, -0.55]
+    focus: { pos: [-4.2, 1.9, -3.1], target: [-1.95, -0.35, -1.25] },
+    npcPos: [-2.25, 0.45, -1.15],
+    npcRadius: 3.6,
+    npcStatus: "Bound ribosomes threading new proteins into ER cisternae",
+    npcActionLabel: "Inspect Rough ER"
   },
   {
     id: "smooth_er",
@@ -94,17 +106,20 @@ export const ORGANELLES = [
     category: "Lipids & Detoxification",
     scale: "Tubules ~30–60 nm diameter",
     accent: "#7dd3fc",
-    summary: "A branching network of smooth membrane tubules that builds lipids and neutralises toxins.",
+    summary: "A branching network of ribosome-free tubules that builds membrane lipids, stores calcium, and neutralises toxins.",
     structure:
-      "An anastomosing mesh of curved, ribosome-free membrane tubules extending seamlessly from the Rough ER, especially abundant in liver cells, muscle fibres, and steroid-producing glands.",
+      "An anastomosing mesh of smooth cylindrical membrane tubules extending seamlessly from the Rough ER, especially rich in liver cells and steroid-producing glands.",
     functions: [
-      "Synthesises phospholipids, cholesterol, and steroid hormones.",
-      "Stores and rapidly releases calcium ions (Ca²⁺) to trigger signalling and muscle contraction.",
-      "Detoxifies drugs, alcohol, and metabolic by-products using cytochrome P450 enzymes.",
-      "Assists in glycogen breakdown in liver cells to help maintain blood glucose."
+      "Synthesises phospholipids, cholesterol, and steroid hormones for new membranes.",
+      "Stores and rapidly releases calcium ions (Ca²⁺) to trigger cellular signalling.",
+      "Detoxifies drugs, alcohol, and metabolic by-products via cytochrome P450 enzymes.",
+      "Assists liver cells in breaking down glycogen to maintain blood glucose."
     ],
-    focus: { pos: [-5.1, 2.1, -3.5], target: [-2.95, -0.45, -1.65] },
-    labelPos: [-3.15, 0.65, -2.45]
+    focus: { pos: [-5.0, 1.7, -3.4], target: [-2.95, -0.45, -1.75] },
+    npcPos: [-3.10, 0.35, -2.05],
+    npcRadius: 3.5,
+    npcStatus: "Synthesising fresh membrane phospholipids & buffering Ca²⁺ ions",
+    npcActionLabel: "Inspect Smooth ER"
   },
   {
     id: "golgi",
@@ -114,37 +129,43 @@ export const ORGANELLES = [
     category: "Sorting & Packaging",
     scale: "Stacks ~1–3 µm wide",
     accent: "#f4a261",
-    summary: "The cell's postal hub: modifies, sorts, and ships proteins and lipids to their destinations.",
+    summary: "The cell's postal hub: modifies, addresses, and ships proteins and lipids inside secretory vesicles.",
     structure:
-      "A curved stack of 4 to 8 flattened, saucer-shaped membrane sacs (cisternae) with a receiving cis face near the ER and a shipping trans face budding off secretory vesicles.",
+      "A curved stack of 4 to 8 flattened saucer-shaped cisternae with a receiving cis face near the ER and a shipping trans face budding off secretory vesicles.",
     functions: [
-      "Refines sugar and phosphate tags on proteins arriving from the Rough ER.",
-      "Sorts cargo into specific vesicles headed for the plasma membrane, lysosomes, or secretion.",
-      "Synthesises complex polysaccharides and membrane glycolipids.",
-      "Replenishes and recycles plasma membrane components continuously."
+      "Refines sugar and phosphate address tags on proteins arriving from the Rough ER.",
+      "Sorts cargo into vesicles headed for the plasma membrane, lysosomes, or secretion.",
+      "Synthesises complex glycolipids and extracellular polysaccharides.",
+      "Continuously replenishes plasma membrane lipids and surface receptors."
     ],
-    focus: { pos: [4.5, 2.15, 4.3], target: [2.25, -0.45, 2.05] },
-    labelPos: [2.15, 0.05, 2.55]
+    focus: { pos: [4.2, 1.65, 4.1], target: [2.25, -0.45, 2.05] },
+    npcPos: [2.25, 0.40, 2.05],
+    npcRadius: 3.6,
+    npcStatus: "Sorting proteins from cis → trans face & budding secretory vesicles",
+    npcActionLabel: "Inspect Golgi"
   },
   {
     id: "ribosomes",
     num: "07",
     symbol: "●",
-    name: "Ribosomes",
+    name: "Free Ribosomes",
     category: "Molecular Builders",
     scale: "~20–30 nm diameter",
     accent: "#facc15",
-    summary: "Tiny molecular machines that read mRNA instructions and assemble amino acids into proteins.",
+    summary: "Molecular protein factories reading mRNA instructions codon by codon to link amino acids.",
     structure:
-      "Non-membranous complexes composed of ribosomal RNA (rRNA) and dozens of proteins, split into a large (60S) and small (40S) subunit. They operate either free in the cytosol or docked onto the Rough ER.",
+      "Non-membranous ribonucleoprotein complexes made of ribosomal RNA (rRNA) and proteins split into a large (60S) and small (40S) subunit, assembled inside the nucleolus.",
     functions: [
-      "Translates the genetic code carried by messenger RNA (mRNA) codon by codon.",
-      "Links amino acids together via peptide bonds into growing polypeptide chains.",
-      "Free cytosolic ribosomes build proteins used directly inside the cell.",
-      "Can be hijacked by viral mRNA to mass-produce viral proteins during infection."
+      "Reads messenger RNA (mRNA) exported from the nucleus to assemble proteins.",
+      "Free cytosolic ribosomes build enzymes and structural proteins used inside the cell.",
+      "Forms polyribosome chains so multiple copies of a protein are built simultaneously.",
+      "Hijacked by invading viral mRNA to mass-produce viral capsids and spikes."
     ],
-    focus: { pos: [1.6, 2.5, 4.4], target: [0.35, -0.55, 2.05] },
-    labelPos: [-0.45, 0.25, 2.35]
+    focus: { pos: [1.5, 1.9, 4.1], target: [0.25, -0.55, 2.05] },
+    npcPos: [-0.25, 0.25, 2.15],
+    npcRadius: 3.2,
+    npcStatus: "Translating mRNA transcripts into folded cytosolic proteins",
+    npcActionLabel: "Inspect Ribosomes"
   },
   {
     id: "lysosomes",
@@ -154,17 +175,20 @@ export const ORGANELLES = [
     category: "Cellular Recycling",
     scale: "0.2–0.8 µm diameter",
     accent: "#fb7185",
-    summary: "Acidic digestive vesicles that break down worn-out organelles, debris, and engulfed microbes.",
+    summary: "Acidic digestive vesicles that break down worn-out organelles, debris, and engulfed pathogens.",
     structure:
-      "Spherical, single-membrane sacs filled with over 40 hydrolytic enzymes active at acidic pH (~4.8), protected from self-digestion by a heavily glycosylated inner membrane coat.",
+      "Single-membrane spherical sacs containing over 40 hydrolytic enzymes active at acidic pH (~4.8), shielded internally by a heavily glycosylated membrane lining.",
     functions: [
-      "Digests worn-out cellular components through autophagy so raw materials can be reused.",
-      "Destroys engulfed bacteria, cellular debris, and extracellular particles.",
-      "Recycles amino acids, sugars, and lipids back into the cytosol.",
-      "Protects the rest of the cell by keeping digestive enzymes safely compartmentalised."
+      "Recycles damaged organelles through autophagy into reusable amino acids and lipids.",
+      "Destroys engulfed microbes and fuses with endosomes to digest cargo.",
+      "Maintains an acidic interior via membrane proton pumps.",
+      "Protects the rest of the cell by keeping digestive enzymes sealed inside."
     ],
-    focus: { pos: [-2.8, 2.0, 5.2], target: [-1.35, -0.60, 3.15] },
-    labelPos: [-2.25, 0.20, 3.25]
+    focus: { pos: [-2.8, 1.6, 5.0], target: [-1.35, -0.55, 3.15] },
+    npcPos: [-1.45, 0.18, 3.15],
+    npcRadius: 3.2,
+    npcStatus: "Acidic hydrolytic enzymes (pH 4.8) recycling cellular debris",
+    npcActionLabel: "Inspect Lysosome"
   },
   {
     id: "peroxisomes",
@@ -174,45 +198,138 @@ export const ORGANELLES = [
     category: "Oxidative Defence",
     scale: "0.2–0.6 µm diameter",
     accent: "#2dd4bf",
-    summary: "Specialised oxidative vesicles that break down very-long-chain fatty acids and neutralise peroxide.",
+    summary: "Faceted crystalline-core vesicles that break down long-chain fatty acids and neutralise hydrogen peroxide.",
     structure:
-      "Small single-membrane organelles containing dense crystalline cores of oxidative enzymes — notably catalase — which give them a distinct faceted interior.",
+      "Small single-membrane organelles housing dense crystalline cores of oxidative enzymes — especially catalase — giving them a characteristic faceted core.",
     functions: [
-      "Shortens very-long-chain fatty acids via beta-oxidation so mitochondria can finish burning them.",
-      "Uses catalase to rapidly convert toxic hydrogen peroxide (H₂O₂) into harmless water and oxygen.",
-      "Synthesises plasmalogens, specialised phospholipids vital for brain and heart tissue.",
+      "Shortens very-long-chain fatty acids so mitochondria can finish burning them for energy.",
+      "Uses catalase to convert toxic hydrogen peroxide (H₂O₂) into harmless water and oxygen.",
+      "Synthesises plasmalogens essential for myelin sheaths in the brain.",
       "Helps neutralise reactive oxygen species and alcohol in liver and kidney cells."
     ],
-    focus: { pos: [2.8, 2.0, -5.1], target: [1.35, -0.65, -3.15] },
-    labelPos: [1.15, 0.55, -3.55]
+    focus: { pos: [2.6, 1.6, -4.9], target: [1.35, -0.60, -3.15] },
+    npcPos: [1.35, 0.18, -3.15],
+    npcRadius: 3.2,
+    npcStatus: "Catalase crystal core converting toxic H₂O₂ into water & oxygen",
+    npcActionLabel: "Inspect Peroxisome"
   },
   {
     id: "centrosome",
     num: "10",
     symbol: "✦",
-    name: "Centrosome & Cytoskeleton",
-    category: "Structure & Highways",
+    name: "Centrosome & Microtubules",
+    category: "Cytoskeleton Hub",
     scale: "Centrioles ~0.2 × 0.5 µm · Microtubules 25 nm",
     accent: "#4ade80",
-    summary: "The cell's structural hub, organising microtubule highways for internal transport and cell division.",
+    summary: "The cell's structural hub: orthogonal centrioles organising microtubule highways across the cytoplasm.",
     structure:
-      "Two barrel-shaped centrioles arranged at right angles — each built from nine microtubule triplets — embedded in pericentriolar material from which hollow microtubule tracks radiate across the cytoplasm.",
+      "Two barrel-shaped centrioles at right angles — each built from nine microtubule triplets — embedded in pericentriolar material anchoring hollow 25 nm microtubule tracks.",
     functions: [
-      "Anchors and grows the cell's microtubule network, maintaining cell shape and organelle positions.",
-      "Provides directional tracks along which motor proteins (dynein and kinesin) haul vesicles.",
+      "Grows and anchors the microtubule network that gives the cell shape and internal polarity.",
+      "Provides directional highways for motor proteins (dynein inward, kinesin outward).",
       "Forms the mitotic spindle that pulls duplicated chromosomes apart during cell division.",
-      "Inadvertently serves as an express highway that certain viruses ride straight to the nucleus."
+      "Inadvertently serves as an express track that viruses like Adenovirus ride to the nucleus."
     ],
-    focus: { pos: [3.8, 2.1, -2.0], target: [1.95, -0.20, -0.55] },
-    labelPos: [2.25, 0.85, -0.35]
+    focus: { pos: [3.6, 1.7, -1.8], target: [1.95, -0.20, -0.55] },
+    npcPos: [1.95, 0.58, -0.55],
+    npcRadius: 3.4,
+    npcStatus: "Anchoring microtubule highways — dynein motors haul cargo inward",
+    npcActionLabel: "Inspect Centrosome"
   }
 ];
 
-export const DEFAULT_CAMERA = {
-  pos: [8.4, 6.2, 8.6],
-  target: [0.0, -0.35, 0.0]
+export const VIRUSES = [
+  {
+    id: "helical",
+    num: "V1",
+    symbol: "〰",
+    name: "Helical Virus",
+    example: "Tobacco Mosaic Virus (TMV)",
+    host: "Plant cells (not human cells)",
+    genome: "Single-stranded RNA",
+    canInfectHuman: false,
+    accent: "#f59e0b",
+    stagePos: [9.2, 0.55, -2.55],
+    summary: "A slinky-shaped helical protein capsid coiling tightly around an internal spiral of RNA.",
+    structure:
+      "Hundreds of identical protein subunits wind in a tight helix around a central single-stranded RNA genome, forming a rigid rod-shaped capsid without a lipid envelope.",
+    mechanism:
+      "Infects plant leaves through microscopic wounds and spreads cell-to-cell via plant plasmodesmata. Its proteins do not match human plasma membrane receptors, so it bounces harmlessly off human cells.",
+    attackLabel: "Test on Human Cell →",
+    npcStatus: "Helical capsid + spiral RNA · Plant virus (incompatible with human receptors)"
+  },
+  {
+    id: "polyhedral",
+    num: "V2",
+    symbol: "⬟",
+    name: "Polyhedral Virus",
+    example: "Adenovirus",
+    host: "Human cells (targets the Nucleus!)",
+    genome: "Double-stranded DNA",
+    canInfectHuman: true,
+    accent: "#4ade80",
+    stagePos: [9.2, 0.55, -0.85],
+    summary: "A geometric 20-faced icosahedral capsid tipped with glycoprotein fibre spikes, housing double-stranded DNA.",
+    structure:
+      "Built from 20 triangular protein faces (icosahedron) with 12 vertex glycoprotein fibres that lock onto host cell receptors, protecting an internal double-stranded DNA genome and core proteins.",
+    mechanism:
+      "Docks via fibre spikes → enters inside a clathrin-coated Endosome → escapes into the cytosol → hitches a ride on a Dynein motor protein along a Microtubule highway → docks at a Nuclear Pore Complex and injects its viral DNA + core proteins straight into the nucleus to hijack host RNA Polymerase and ribosomes!",
+    attackLabel: "Launch Nuclear Attack & Follow →",
+    npcStatus: "20-faced DNA capsid · Docks at Nuclear Pore & hijacks host nucleus"
+  },
+  {
+    id: "spherical",
+    num: "V3",
+    symbol: "✹",
+    name: "Spherical Enveloped Virus",
+    example: "Coronavirus-style",
+    host: "Human cells (Cytoplasm & Golgi)",
+    genome: "Single-stranded RNA (helical core)",
+    canInfectHuman: true,
+    accent: "#38bdf8",
+    stagePos: [9.2, 0.55, 0.85],
+    summary: "A helical RNA nucleocapsid wrapped inside a lipid envelope studded with club-shaped glycoprotein spikes.",
+    structure:
+      "A host-derived phospholipid envelope studded with trimeric surface glycoprotein spikes encloses an internal coiled helical capsid protecting its RNA genome.",
+    mechanism:
+      "Spikes lock onto a human receptor → viral lipid envelope fuses directly with the cell's phospholipid bilayer → releases helical RNA straight into the cytoplasm → hijacks host ribosomes & Rough ER immediately (no nucleus needed!) → assembles and buds through the Golgi out of the cell.",
+    attackLabel: "Launch Fusion Attack & Follow →",
+    npcStatus: "Spiked lipid envelope + helical RNA · Fuses with bilayer & hijacks ribosomes"
+  },
+  {
+    id: "complex",
+    num: "V4",
+    symbol: "❖",
+    name: "Complex Virus",
+    example: "Bacteriophage (T4-style)",
+    host: "Bacteria (not human cells)",
+    genome: "Double-stranded DNA",
+    canInfectHuman: false,
+    accent: "#fb7185",
+    stagePos: [9.2, 0.55, 2.55],
+    summary: "Resembles a lunar lander: a polyhedral DNA head, spring-loaded helical tail sheath, and jointed tail fibres.",
+    structure:
+      "Combines a faceted icosahedral DNA head with a contractile helical tail sheath, hexagonal baseplate, and six spider-like tail fibres that recognise bacterial cell walls.",
+    mechanism:
+      "Cannot infect human cells (receptor mismatch), making phages harmless to us and even useful in phage therapy. On a bacterium, its tail fibres anchor, the helical sheath contracts like a spring, and it syringes DNA straight through the bacterial wall!",
+    attackLabel: "Test on Human Cell →",
+    secondaryLabel: "Watch Phage Syringe (Bacterial Wall) →",
+    npcStatus: "Lunar-lander phage · Anchors on bacteria & contracts tail sheath like a syringe"
+  }
+];
+
+export const ZONES = {
+  overview: { label: "Cell Overview", pos: [8.4, 6.0, 9.2], target: [0.6, -0.35, 0.0] },
+  bilayer: { label: "Membrane Wall", pos: [2.55, 1.35, 7.35], target: [1.53, 0.22, 4.60] },
+  mitochondrion: { label: "Mitochondrion", pos: [4.15, 0.95, -3.05], target: [2.65, -0.45, -1.85] },
+  nucleus: { label: "Inside Nucleus", pos: [0.30, 0.42, 2.35], target: [0.0, -0.18, 0.0] },
+  viruses: { label: "Virus Zone", pos: [14.4, 3.2, 5.2], target: [9.0, 0.45, 0.0] }
 };
 
 export function getOrganelleById(id) {
   return ORGANELLES.find((o) => o.id === id) || null;
+}
+
+export function getVirusById(id) {
+  return VIRUSES.find((v) => v.id === id) || null;
 }

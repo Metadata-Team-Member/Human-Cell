@@ -1,11 +1,12 @@
 /**
- * Smooth, continuous 6-stage timelines for DNA Replication and Virus Infection.
- * Pure math module (no Three.js dependency) so it can be strictly unit-tested
- * for continuity and zero camera jumps.
+ * Pure, unit-tested math timelines for The Human Cell v2:
+ * - Distance-driven Nuclear Envelope glass transparency & nuclear machinery spool-up
+ * - 6-stage DNA Replication timeline inside the nucleus
+ * - Detailed multi-virus attack timelines (Polyhedral Adenovirus, Spherical Enveloped,
+ *   Helical TMV mismatch, Complex Bacteriophage mismatch + Bacterial Syringe Injection)
  */
 
 export const DNA_DURATION = 90;
-export const VIRUS_DURATION = 90;
 
 export function clamp01(v) {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -28,19 +29,22 @@ export function lerp3(a, b, t) {
   ];
 }
 
-function sampleKeyframes3(keyframes, t) {
-  if (t <= keyframes[0].t) return keyframes[0].v.slice();
-  const last = keyframes[keyframes.length - 1];
-  if (t >= last.t) return last.v.slice();
-  for (let i = 0; i < keyframes.length - 1; i++) {
-    const k0 = keyframes[i];
-    const k1 = keyframes[i + 1];
-    if (t >= k0.t && t <= k1.t) {
-      const u = smootherstep((t - k0.t) / (k1.t - k0.t));
-      return lerp3(k0.v, k1.v, u);
-    }
-  }
-  return last.v.slice();
+/**
+ * Distance-driven nuclear envelope opacity:
+ * Far away (dist >= 5.2) -> rich translucent purple (0.90)
+ * Close / inside (dist <= 2.35) -> crystal-clear glass (0.10) so you fly straight inside!
+ */
+export function evaluateNucleusOpacity(distanceToNucleus) {
+  const t = smootherstep((distanceToNucleus - 2.35) / (5.2 - 2.35));
+  return lerp(0.10, 0.90, t);
+}
+
+/**
+ * Living nuclear machinery spool-up factor (0.25 gentle idle -> 1.0 full active inside nucleus)
+ */
+export function evaluateNuclearActivity(distanceToNucleus) {
+  const inside = 1.0 - smootherstep((distanceToNucleus - 2.4) / (4.6 - 2.4));
+  return lerp(0.25, 1.0, inside);
 }
 
 export const DNA_STAGES = [
@@ -48,74 +52,56 @@ export const DNA_STAGES = [
     id: 1,
     start: 0,
     end: 15,
-    short: "1. Open Nucleus",
-    title: "1. Opening the Nucleus",
+    short: "1. Chromatin Unwinds",
+    title: "1. Chromatin Unwinds & Topoisomerase Relieves Tension",
     caption:
-      "The double-layered nuclear envelope parts smoothly, revealing coiled chromatin unwinding into a DNA double helix with sugar-phosphate backbones and paired bases (A–T, C–G)."
+      "Inside the transparent nuclear envelope, loose euchromatin unwinds into a glowing DNA double helix while Topoisomerase relaxes supercoiling ahead of the fork."
   },
   {
     id: 2,
     start: 15,
     end: 30,
     short: "2. Helicase Unzips",
-    title: "2. Helicase Unzips the Helix",
+    title: "2. Helicase Unzips the Double Helix",
     caption:
-      "A ring-shaped Helicase enzyme glides along the double helix, breaking the hydrogen bonds between base pairs to open a Y-shaped replication fork."
+      "The ring-shaped Helicase enzyme glides along the helix, breaking hydrogen bonds between A–T and C–G base pairs to open a Y-shaped replication fork."
   },
   {
     id: 3,
     start: 30,
     end: 45,
-    short: "3. Priming Strands",
-    title: "3. Primase Lays RNA Primers",
+    short: "3. Primase Primers",
+    title: "3. Primase Lays Short RNA Primers",
     caption:
-      "Because DNA polymerase cannot start from scratch, Primase lays short RNA primers onto both antiparallel template strands (3'→5' and 5'→3') to provide starting hooks."
+      "Primase lays short emerald RNA primers on both antiparallel template strands (3'→5' and 5'→3') so DNA Polymerase has a starting hook."
   },
   {
     id: 4,
     start: 45,
     end: 60,
     short: "4. Leading & Lagging",
-    title: "4. Leading & Lagging Strands",
+    title: "4. Leading Strand & Lagging Okazaki Fragments",
     caption:
-      "Two DNA Polymerase complexes move in opposite directions: one builds the leading strand continuously, while the other synthesises the lagging strand in short Okazaki fragments."
+      "Two DNA Polymerase clamps copy simultaneously: one synthesises the continuous leading strand (5'→3'), while the other builds the lagging strand in stitched Okazaki fragments."
   },
   {
     id: 5,
     start: 60,
     end: 75,
-    short: "5. Base-Pairing & Proofreading",
-    title: "5. Base-Pairing, Proofreading & Ligase",
+    short: "5. Proofread & Ligase",
+    title: "5. Proofreading & DNA Ligase Sealing",
     caption:
-      "Complementary nucleotides (A with T, C with G) snap into place. DNA Polymerase proofreads each match for errors, and DNA Ligase seals the backbone gaps between Okazaki fragments."
+      "DNA Polymerase proofreads every A–T and C–G match for accuracy while DNA Ligase seals the backbone nicks between Okazaki fragments."
   },
   {
     id: 6,
     start: 75,
     end: 90,
     short: "6. Two Identical Helices",
-    title: "6. Two Identical DNA Helices",
+    title: "6. Two Identical Semi-Conservative Helices",
     caption:
-      "Replication finishes with two identical semi-conservative double helices — each retaining one original template strand paired with one newly synthesised strand."
+      "Replication completes with two identical DNA double helices — each keeping one original template strand paired with one newly built strand."
   }
-];
-
-const DNA_CAM_POS = [
-  { t: 0, v: [6.8, 4.8, 6.8] },
-  { t: 14, v: [2.85, 1.55, 3.35] },
-  { t: 30, v: [2.15, 0.95, 2.85] },
-  { t: 45, v: [1.55, 0.72, 2.75] },
-  { t: 60, v: [0.35, 0.78, 2.95] },
-  { t: 75, v: [-0.95, 0.95, 3.15] },
-  { t: 90, v: [0.0, 1.15, 3.55] }
-];
-
-const DNA_CAM_TARGET = [
-  { t: 0, v: [0.0, -0.30, 0.0] },
-  { t: 15, v: [0.0, -0.05, 0.0] },
-  { t: 45, v: [0.05, -0.02, 0.0] },
-  { t: 75, v: [0.0, 0.0, 0.0] },
-  { t: 90, v: [0.0, 0.0, 0.0] }
 ];
 
 export function evaluateDnaTimeline(rawTime) {
@@ -127,156 +113,160 @@ export function evaluateDnaTimeline(rawTime) {
       break;
     }
   }
-  const stage = DNA_STAGES[stageIndex];
-
-  // Nucleus opens smoothly during stage 1 (0..11s) and stays open
-  const lidOpen = smootherstep(t / 11.0);
-  // DNA helix fades/scales into view (3..12s)
-  const dnaReveal = smootherstep((t - 3.0) / 9.0);
-  // Helicase enters and unzips from 15..75s (0 -> 1)
-  const forkProgress = smootherstep((t - 15.0) / 55.0);
-  // Primase active 29..45s
-  const primerProgress = smootherstep((t - 30.0) / 14.0);
-  // Leading & lagging polymerases build complementary bases 42..74s
-  const synthesisProgress = smootherstep((t - 42.0) / 30.0);
-  // Ligase seals Okazaki fragments 62..76s
-  const ligaseProgress = smootherstep((t - 62.0) / 13.0);
-  // Final separation into two clean daughter helices 74..88s
-  const splitProgress = smootherstep((t - 74.0) / 13.0);
-
   return {
     t,
     duration: DNA_DURATION,
     stageIndex,
-    stage,
-    lidOpen,
-    dnaReveal,
-    forkProgress,
-    primerProgress,
-    synthesisProgress,
-    ligaseProgress,
-    splitProgress,
-    cameraPos: sampleKeyframes3(DNA_CAM_POS, t),
-    cameraTarget: sampleKeyframes3(DNA_CAM_TARGET, t)
+    stage: DNA_STAGES[stageIndex],
+    forkProgress: smootherstep((t - 12.0) / 58.0),
+    primerProgress: smootherstep((t - 28.0) / 14.0),
+    synthesisProgress: smootherstep((t - 40.0) / 32.0),
+    ligaseProgress: smootherstep((t - 60.0) / 14.0),
+    splitProgress: smootherstep((t - 74.0) / 13.0)
   };
 }
 
-export const VIRUS_STAGES = [
-  {
-    id: 1,
-    start: 0,
-    end: 15,
-    short: "1. Attachment",
-    title: "1. Receptor Attachment",
-    caption:
-      "An enveloped virus approaches the plasma membrane. Its surface spike glycoproteins bind specifically to a matching host cell receptor like a key fitting a lock."
+// ---------------------------------------------------------------------------
+// Multi-Virus Attack Timelines
+// ---------------------------------------------------------------------------
+export const VIRUS_ATTACK_TIMELINES = {
+  polyhedral: {
+    duration: 72,
+    label: "Polyhedral Virus (Adenovirus) · Nuclear Hijacking",
+    stages: [
+      {
+        start: 0, end: 12, short: "1. Spike Docking",
+        title: "1. Glycoprotein Fibre–Receptor Docking",
+        caption: "The 20-faced Adenovirus approaches the outer plasma membrane and locks its corner glycoprotein fibres onto a matching host surface receptor."
+      },
+      {
+        start: 12, end: 24, short: "2. Endocytosis",
+        title: "2. Clathrin-Mediated Endocytosis",
+        caption: "Unable to slip past the hydrophobic bilayer core directly, the virus triggers the plasma membrane to wrap around it inside a membrane-bound Endosome Vesicle."
+      },
+      {
+        start: 24, end: 36, short: "3. Endosomal Escape",
+        title: "3. Endosomal Escape of the Icosahedral Capsid",
+        caption: "Acidification inside the endosome triggers viral membrane-lytic proteins, rupturing the vesicle and releasing the intact 20-faced icosahedral capsid into the cytosol."
+      },
+      {
+        start: 36, end: 48, short: "4. Dynein Highway",
+        title: "4. Dynein Motor Transport on Microtubule Track",
+        caption: "A host Dynein motor protein grabs the icosahedral capsid and walks it briskly inward along an existing cytoskeletal Microtubule track toward the centrosome and nucleus."
+      },
+      {
+        start: 48, end: 60, short: "5. Nuclear Pore Injection",
+        title: "5. Nuclear Pore Docking & Viral DNA Injection",
+        caption: "Docking directly onto an octagonal Nuclear Pore Complex, the capsid disassembles and threads its double-stranded viral DNA and core proteins straight into the nucleus."
+      },
+      {
+        start: 60, end: 72, short: "6. Hijacking & Assembly",
+        title: "6. Nuclear Hijacking, Ribosome Translation & Release",
+        caption: "Host RNA Polymerase transcribes viral DNA into viral mRNA, which exits to host ribosomes and Rough ER to build new 20-faced Adenoviruses that assemble and exit."
+      }
+    ]
   },
-  {
-    id: 2,
-    start: 15,
-    end: 30,
-    short: "2. Entry & Uncoating",
-    title: "2. Endocytosis & Uncoating",
-    caption:
-      "The plasma membrane dimples inward, drawing the virus inside an endocytic vesicle. The viral envelope fuses and releases the protective icosahedral capsid into the cytoplasm."
+  spherical: {
+    duration: 56,
+    label: "Spherical Enveloped Virus · Cytoplasmic Hijacking",
+    stages: [
+      {
+        start: 0, end: 14, short: "1. Spike Binding",
+        title: "1. Trimeric Spike–Receptor Binding",
+        caption: "Club-shaped surface glycoprotein spikes on the spherical virus lock specifically onto a host cell receptor protruding from the plasma membrane."
+      },
+      {
+        start: 14, end: 28, short: "2. Envelope Fusion",
+        title: "2. Direct Lipid Envelope Fusion",
+        caption: "Because the virus wears its own phospholipid envelope, its membrane fuses directly with the host phospholipid bilayer — releasing its coiled helical RNA core into the cytoplasm."
+      },
+      {
+        start: 28, end: 42, short: "3. Ribosome Hijack",
+        title: "3. Cytoplasmic Ribosome & Rough ER Hijacking",
+        caption: "Unlike Adenovirus, this RNA virus never needs the nucleus! Host cytosolic ribosomes and Rough ER immediately read its viral RNA to mass-produce viral spike and capsid proteins."
+      },
+      {
+        start: 42, end: 56, short: "4. Golgi Budding",
+        title: "4. Golgi Packaging & Secretory Budding",
+        caption: "Fresh helical RNA copies bud through the Golgi apparatus inside spike-studded vesicles and release outside the plasma membrane as new enveloped virions."
+      }
+    ]
   },
-  {
-    id: 3,
-    start: 30,
-    end: 45,
-    short: "3. Microtubule Highway",
-    title: "3. Highway to the Nucleus",
-    caption:
-      "Rather than drifting randomly, the viral capsid latches onto a host microtubule track and rides motor proteins (dynein) directly toward the centrosome and nucleus."
+  helical: {
+    duration: 24,
+    label: "Helical Virus (TMV) · Receptor Mismatch",
+    stages: [
+      {
+        start: 0, end: 12, short: "1. Approach",
+        title: "1. Approaching the Human Plasma Membrane",
+        caption: "The rod-shaped helical Tobacco Mosaic Virus drifts toward the human cell's glycoprotein receptors and hydrophilic outer surface."
+      },
+      {
+        start: 12, end: 24, short: "2. Receptor Mismatch",
+        title: "2. Receptor Mismatch — Blocked!",
+        caption: "TMV's helical protein coat has no matching key for human surface receptors (it infects plant cells via leaf wounds and plasmodesmata), so it rebounds harmlessly."
+      }
+    ]
   },
-  {
-    id: 4,
-    start: 45,
-    end: 60,
-    short: "4. Nuclear Injection",
-    title: "4. Docking & Nuclear Injection",
-    caption:
-      "At a Nuclear Pore Complex, the capsid docks and injects its viral genetic material and viral regulatory proteins straight through the pore into the nucleus."
+  complex: {
+    duration: 24,
+    label: "Complex Virus (Bacteriophage) · Human Cell Mismatch",
+    stages: [
+      {
+        start: 0, end: 12, short: "1. Approach",
+        title: "1. Approaching the Human Plasma Membrane",
+        caption: "The lunar-lander Bacteriophage descends toward the human cell membrane with its six tail fibres extended."
+      },
+      {
+        start: 12, end: 24, short: "2. Receptor Mismatch",
+        title: "2. Receptor Mismatch — Harmless to Humans",
+        caption: "Bacteriophage tail fibres only recognise specific bacterial cell-wall receptors, not human glycoproteins — so it detaches without injecting. Try 'Watch Phage Syringe' to see it infect a bacterium!"
+      }
+    ]
   },
-  {
-    id: 5,
-    start: 60,
-    end: 75,
-    short: "5. Hijacking Machinery",
-    title: "5. Hijacking the Host Cell",
-    caption:
-      "Inside the nucleus, viral genes co-opt host polymerases to copy viral genomes and transcribe viral mRNA, which exits to host ribosomes, Rough ER, and Golgi to mass-produce viral proteins."
-  },
-  {
-    id: 6,
-    start: 75,
-    end: 90,
-    short: "6. Assembly & Release",
-    title: "6. Assembly & Budding Release",
-    caption:
-      "Fresh viral genomes and proteins assemble into new virions near the plasma membrane, budding outward wrapped in host membrane lipid to infect neighbouring cells."
+  complex_phage: {
+    duration: 30,
+    label: "Bacteriophage · Syringe Injection on Bacterial Wall",
+    stages: [
+      {
+        start: 0, end: 10, short: "1. Tail Fibre Landing",
+        title: "1. Tail Fibres Anchor on Bacterial Cell Wall",
+        caption: "The Bacteriophage lands like a lunar module on a bacterial cell wall, locking all six jointed tail fibres onto bacterial surface receptors."
+      },
+      {
+        start: 10, end: 20, short: "2. Sheath Contraction",
+        title: "2. Helical Tail Sheath Contracts Like a Spring",
+        caption: "The baseplate locks down and the coiled helical tail sheath contracts sharply, driving the hollow central needle straight through the bacterial wall."
+      },
+      {
+        start: 20, end: 30, short: "3. DNA Syringe",
+        title: "3. Pressurised Viral DNA Injection",
+        caption: "Tightly packed double-stranded DNA shoots down from the polyhedral head through the core tube directly into the bacterium, leaving the empty protein shell outside."
+      }
+    ]
   }
-];
+};
 
-const VIRUS_CAM_POS = [
-  { t: 0, v: [8.6, 3.6, 5.8] },
-  { t: 15, v: [7.6, 2.8, 4.4] },
-  { t: 30, v: [5.9, 3.1, 4.8] },
-  { t: 45, v: [3.8, 2.4, 3.8] },
-  { t: 60, v: [4.5, 3.6, 5.2] },
-  { t: 75, v: [6.8, 4.2, 6.2] },
-  { t: 90, v: [8.6, 4.4, 6.6] }
-];
-
-const VIRUS_CAM_TARGET = [
-  { t: 0, v: [4.8, 0.10, 0.0] },
-  { t: 15, v: [4.6, 0.05, 0.0] },
-  { t: 30, v: [3.3, -0.15, -0.1] },
-  { t: 45, v: [1.1, -0.18, 0.0] },
-  { t: 60, v: [0.6, -0.25, 0.4] },
-  { t: 75, v: [2.8, -0.10, 1.0] },
-  { t: 90, v: [4.2, 0.20, 0.6] }
-];
-
-export function evaluateVirusTimeline(rawTime) {
-  const t = Math.max(0, Math.min(VIRUS_DURATION, rawTime));
-  let stageIndex = VIRUS_STAGES.length - 1;
-  for (let i = 0; i < VIRUS_STAGES.length; i++) {
-    if (t < VIRUS_STAGES[i].end) {
+export function evaluateVirusAttack(attackType, rawTime) {
+  const spec = VIRUS_ATTACK_TIMELINES[attackType] || VIRUS_ATTACK_TIMELINES.polyhedral;
+  const t = Math.max(0, Math.min(spec.duration, rawTime));
+  let stageIndex = spec.stages.length - 1;
+  for (let i = 0; i < spec.stages.length; i++) {
+    if (t < spec.stages[i].end) {
       stageIndex = i;
       break;
     }
   }
-  const stage = VIRUS_STAGES[stageIndex];
-
-  // Approach & dock on receptor (0..14s)
-  const approachProgress = smootherstep(t / 13.5);
-  // Endocytosis & uncoating (15..29s)
-  const entryProgress = smootherstep((t - 15.0) / 14.0);
-  // Microtubule ride to nuclear pore (30..45s)
-  const highwayProgress = smootherstep((t - 30.0) / 14.5);
-  // Nucleus opens during injection & hijacking (45..76s)
-  const lidOpen = smootherstep((t - 44.0) / 6.0) * (1.0 - smootherstep((t - 73.0) / 6.0));
-  // Injection stream into nucleus (46..59s)
-  const injectProgress = smootherstep((t - 46.0) / 12.5);
-  // Hijacking pulses to ribosomes/ER/Golgi (60..75s)
-  const hijackProgress = smootherstep((t - 60.0) / 14.0);
-  // Assembly & budding release (74..90s)
-  const releaseProgress = smootherstep((t - 74.0) / 15.0);
-
+  const st = spec.stages[stageIndex];
+  const stageU = smootherstep((t - st.start) / Math.max(0.001, st.end - st.start));
   return {
+    attackType,
     t,
-    duration: VIRUS_DURATION,
+    duration: spec.duration,
+    label: spec.label,
     stageIndex,
-    stage,
-    approachProgress,
-    entryProgress,
-    highwayProgress,
-    lidOpen,
-    injectProgress,
-    hijackProgress,
-    releaseProgress,
-    cameraPos: sampleKeyframes3(VIRUS_CAM_POS, t),
-    cameraTarget: sampleKeyframes3(VIRUS_CAM_TARGET, t)
+    stage: st,
+    stageU,
+    progress: clamp01(t / spec.duration)
   };
 }
