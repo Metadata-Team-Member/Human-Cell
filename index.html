@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Human Cell — Interactive 3D Eukaryotic Cell Explorer</title>
+<meta name="description" content="Explore a detailed 3D human cell: click organelles to inspect their structure and function, open the nucleus to watch DNA replicate, and trace how a virus hijacks the cell.">
+<meta name="robots" content="noai, noimageai">
+<link rel="canonical" href="https://cell.proteastar.com/">
+<meta name="theme-color" content="#0C1222">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="The Human Cell — Interactive 3D Eukaryotic Cell Explorer">
+<meta property="og:description" content="Click every major organelle in 3D, open the nucleus to watch DNA copy itself, and follow a virus as it travels along microtubules to hijack the nucleus.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cell.proteastar.com/">
+<meta property="og:image" content="https://cell.proteastar.com/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A 3D cutaway model of a human eukaryotic cell showing the nucleus, mitochondria, rough and smooth endoplasmic reticulum, Golgi apparatus, lysosomes, peroxisomes, and centrosome.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./css/styles.css?v=1">
+</head>
+<body>
+<a class="skip" href="#stage">Skip to the 3D human cell</a>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <span class="kicker">SCIENCE · 3D INTERACTIVE MODEL</span>
+      <a class="home-link" href="https://home.proteastar.com/">← All projects</a>
+    </div>
+    <h1>The Human Cell</h1>
+    <p class="lead">A detailed 3D cutaway of a human eukaryotic cell. Click any organelle to inspect how it works, open the nucleus to watch <strong>DNA replicate</strong>, or trace how a <strong>virus</strong> travels to the nucleus and hijacks the cell's machinery.</p>
+  </div>
+</header>
+
+<main id="stage" class="wrap">
+  <section class="stage-shell" aria-label="Interactive 3D human cell">
+    <div class="toolbar">
+      <div class="mode-group" role="group" aria-label="Interactive mode">
+        <button type="button" class="mode-btn is-active" data-mode="explore" aria-pressed="true">◎ Explore Cell</button>
+        <button type="button" class="mode-btn" data-mode="dna" aria-pressed="false">◉ DNA Replication</button>
+        <button type="button" class="mode-btn" data-mode="virus" aria-pressed="false">▲ Virus Infection</button>
+      </div>
+      <div class="view-group" role="group" aria-label="View controls">
+        <button type="button" class="util-btn" id="btn-labels" aria-pressed="true">Labels: On</button>
+        <button type="button" class="util-btn" id="btn-cutaway" aria-pressed="false">View: Cutaway</button>
+        <button type="button" class="util-btn" id="btn-reset">Reset View</button>
+      </div>
+    </div>
+
+    <div class="stage-grid">
+      <div class="canvas-col">
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="cell-canvas" aria-label="Interactive 3D human cell model. Drag to orbit, scroll to zoom, click any organelle to inspect."></canvas>
+          <div class="pins-layer" id="pins-layer" aria-label="3D organelle callout labels"></div>
+          <div class="stage-loading" id="stage-loading" role="status">Loading 3D cell models…</div>
+          <div class="canvas-hint" aria-hidden="true">Drag to orbit · Scroll to zoom · Click an organelle · Double-click to reset</div>
+        </div>
+
+        <div class="timeline-bar" id="timeline-bar" hidden>
+          <div class="tl-head">
+            <span class="tl-badge" id="stage-badge">Inside the Nucleus · DNA Replication</span>
+            <span class="tl-time" id="time-readout">0:00 / 1:30</span>
+          </div>
+          <h2 class="tl-title" id="stage-title">1. Opening the Nucleus</h2>
+          <p class="tl-caption" id="stage-caption"></p>
+          <div class="tl-controls">
+            <button type="button" class="tl-btn" id="btn-play">Pause</button>
+            <button type="button" class="tl-btn tl-btn-sec" id="btn-restart">Restart</button>
+            <input type="range" id="scrubber" min="0" max="90" step="0.1" value="0" aria-label="Animation timeline scrubber">
+          </div>
+          <div class="step-pills" id="step-pills" aria-label="Animation chapters"></div>
+        </div>
+      </div>
+
+      <aside class="side-col" id="explore-panel" aria-label="Organelle directory and inspector">
+        <div class="inspector-card" id="inspector-card" aria-live="polite"></div>
+        <div class="dir-card">
+          <div class="dir-head">
+            <h3>Organelle Directory</h3>
+            <span class="dir-count">10 structures</span>
+          </div>
+          <div class="org-list" id="organelle-list"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="ref-section" aria-labelledby="ref-heading">
+    <div class="ref-head">
+      <span class="kicker">HISTOLOGY &amp; CELL BIOLOGY REFERENCE</span>
+      <h2 id="ref-heading">Inside the Microscopic Metropolis</h2>
+      <p class="ref-intro">Grounded in <em>Junqueira's Basic Histology: Text and Atlas</em> (Anthony L. Mescher) and modern molecular cell biology, this model brings together three scales of life inside one interactive cutaway.</p>
+    </div>
+
+    <div class="ref-grid">
+      <article class="ref-card">
+        <span class="ref-tag">01 · Scale &amp; Organisation</span>
+        <h3>A City 20 Micrometres Wide</h3>
+        <p>A typical human somatic cell measures roughly <strong>10–30 µm</strong> across — about a fifth the width of a human hair — yet holds billions of coordinated molecules. Membranes divide the interior into specialised compartments (organelles) so incompatible chemical reactions — like acidic digestion inside lysosomes and delicate protein folding inside the Rough ER — can run safely side by side.</p>
+      </article>
+
+      <article class="ref-card">
+        <span class="ref-tag">02 · Semi-Conservative Copying</span>
+        <h3>How DNA Copies Itself</h3>
+        <p>Before a cell divides, <strong>Helicase</strong> unzips the double helix into a replication fork. Because DNA's two strands run in opposite chemical directions (antiparallel <code>3'→5'</code> and <code>5'→3'</code>), one <strong>DNA Polymerase</strong> builds the <em>leading strand</em> smoothly while a second builds the <em>lagging strand</em> in stitched <strong>Okazaki fragments</strong> sealed by <strong>DNA Ligase</strong>. Every pair obeys strict matching (<code>A–T</code>, <code>C–G</code>), yielding two identical daughter helices.</p>
+      </article>
+
+      <article class="ref-card">
+        <span class="ref-tag">03 · Host-Pathogen Interaction</span>
+        <h3>How a Virus Hijacks the Cell</h3>
+        <p>Viruses carry genetic instructions but lack their own ribosomes or energy factories. An enveloped nuclear-replicating virus locks its surface spikes onto a host membrane receptor, enters via endocytosis, sheds its outer coat, and rides host <strong>microtubules</strong> via motor proteins straight to a <strong>Nuclear Pore Complex</strong>. Once its genome enters the nucleus, it redirects the cell's own polymerases, ribosomes, Rough ER, and Golgi to manufacture and bud out fresh virions.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<script src="./js/app.js?v=1" defer></script>
+</body>
+</html>
