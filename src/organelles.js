@@ -152,20 +152,20 @@ export const ORGANELLES = [
     category: "Molecular Builders",
     scale: "~20–30 nm diameter",
     accent: "#facc15",
-    summary: "Molecular protein factories reading mRNA instructions codon by codon to link amino acids.",
+    summary: "80S protein factories. mRNA runs through the cleft while tRNA visits the A, P and E sites and a polypeptide chain grows from the large subunit.",
     structure:
-      "Non-membranous ribonucleoprotein complexes made of ribosomal RNA (rRNA) and proteins split into a large (60S) and small (40S) subunit, assembled inside the nucleolus.",
+      "Non-membranous ribonucleoprotein complexes, assembled in the nucleolus, split into a large 60S subunit and a small 40S subunit. Messenger RNA threads along the cleft. Aminoacyl-tRNA enters the A (aminoacyl) site, the growing chain is held at the P (peptidyl) site, and spent tRNA leaves at the E (exit) site. The nascent polypeptide emerges from the 60S subunit. Junqueira's Basic Histology describes these as the cell's protein-building machines, free in the cytosol or bound to rough endoplasmic reticulum.",
     functions: [
-      "Reads messenger RNA (mRNA) exported from the nucleus to assemble proteins.",
+      "Completes the central dogma: DNA is transcribed to mRNA, mRNA leaves a nuclear pore, and the ribosome translates codons into protein.",
       "Free cytosolic ribosomes build enzymes and structural proteins used inside the cell.",
-      "Forms polyribosome chains so multiple copies of a protein are built simultaneously.",
+      "Rough-ER ribosomes thread new polypeptides into the ER lumen for secretion or membranes.",
       "Hijacked by invading viral mRNA to mass-produce viral capsids and spikes."
     ],
-    focus: { pos: [1.5, 1.9, 4.1], target: [0.25, -0.55, 2.05] },
-    npcPos: [-0.25, 0.25, 2.15],
-    npcRadius: 3.2,
-    npcStatus: "Translating mRNA transcripts into folded cytosolic proteins",
-    npcActionLabel: "Inspect Ribosomes"
+    focus: { pos: [0.95, 0.55, 3.35], target: [0.25, -0.42, 2.05] },
+    npcPos: [0.25, 0.22, 2.05],
+    npcRadius: 2.6,
+    npcStatus: "80S ribosome · A, P and E sites translating mRNA into protein",
+    npcActionLabel: "Inspect Protein Synthesis"
   },
   {
     id: "lysosomes",
@@ -323,6 +323,7 @@ export const ZONES = {
   bilayer: { label: "Membrane Wall", pos: [2.55, 1.35, 7.35], target: [1.53, 0.22, 4.60] },
   mitochondrion: { label: "Mitochondrion", pos: [4.15, 0.95, -3.05], target: [2.65, -0.45, -1.85] },
   nucleus: { label: "Inside Nucleus", pos: [0.30, 0.42, 2.35], target: [0.0, -0.18, 0.0] },
+  ribosomes: { label: "Protein Synthesis", pos: [0.95, 0.55, 3.35], target: [0.25, -0.42, 2.05] },
   viruses: { label: "Virus Zone", pos: [14.4, 3.2, 5.2], target: [9.0, 0.45, 0.0] }
 };
 

@@ -12,9 +12,9 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "./timelines.js";
-import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery } from "./cellMachinery.js";
+import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery, createTranslatingRibosome, createNuclearPores, watchLabels, updateLabelScales } from "./cellMachinery.js";
 import { createVirusSystem } from "./virusEngine.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState } from "./controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit } from "./controlsMath.js";
 
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -287,8 +287,10 @@ let nucleusEnvelopeMesh = null;
 let plasmaShell = null;
 let plasmaCutaway = null;
 let virusSystem = null;
+let poreSystem = null;
+const ribosomeRigs = [];
 
-// Load all 16 Blender 4.5.18 LTS GLB models
+// Load Blender 4.5.18 LTS GLB models, including the v4 molecular set.
 const loader = new GLTFLoader();
 const modelNames = [
   "plasma_membrane_cutaway",
@@ -310,13 +312,16 @@ const modelNames = [
   "dna_helicase_hexamer",
   "dna_polymerase_clamp",
   "atp_energy_star",
-  "dynein_motor"
+  "dynein_motor",
+  "ribosome_translation",
+  "atp_synthase",
+  "nuclear_pore_complex"
 ];
 
 function loadModel(name) {
   return new Promise((resolve, reject) => {
     loader.load(
-      `./assets/models/${name}.glb?v=3`,
+      `./assets/models/${name}.glb?v=4`,
       (gltf) => resolve(gltf.scene),
       undefined,
       (err) => reject(err)
@@ -436,11 +441,38 @@ async function loadAllModels() {
 
   nuclearMachinery.mountMolecularModels(models);
   mitoMachinery.mountAtpModel(models.atp_energy_star);
+  mitoMachinery.mountAtpSynthase(models.atp_synthase);
+
+  if (models.ribosome_translation) {
+    const placements = [
+      { pos: [0.25, -0.5, 2.05], scale: 0.34, yaw: 0.5, hijack: true },
+      { pos: [-1.45, -0.4, 1.35], scale: 0.32, yaw: -0.8, hijack: true },
+      { pos: [1.15, -0.08, 1.35], scale: 0.26, yaw: 1.1, hijack: false },
+      { pos: [-0.95, -0.12, 1.55], scale: 0.24, yaw: 2.2, hijack: false },
+      { pos: [0.45, -0.18, -1.35], scale: 0.24, yaw: -1.3, hijack: false }
+    ];
+    for (const place of placements) {
+      const ribo = createTranslatingRibosome(models.ribosome_translation);
+      ribo.rig.scale.setScalar(place.scale);
+      ribo.group.position.set(place.pos[0], place.pos[1], place.pos[2]);
+      ribo.group.rotation.y = place.yaw;
+      ribo.hijackable = place.hijack;
+      cellRoot.add(ribo.group);
+      registerPickable("org:ribosomes", ribo.group);
+      ribosomeRigs.push(ribo);
+    }
+  }
+
+  if (models.nuclear_pore_complex) {
+    poreSystem = createNuclearPores(models.nuclear_pore_complex);
+    nucleusGroup.add(poreSystem.group);
+  }
 
   virusSystem = createVirusSystem(models, registerPickable);
   scene.add(virusSystem.root);
   if (plasmaShell) plasmaShell.visible = state.wholeCell;
   if (plasmaCutaway) plasmaCutaway.visible = !state.wholeCell;
+  watchLabels(scene);
 
   if (loadingEl) loadingEl.hidden = true;
   renderDrawer();
@@ -849,19 +881,35 @@ function promptForKey(key) {
 }
 
 function currentInteractTarget() {
+  const tight = Boolean((state.attackType && state.followVirus) || state.insideNucleusUI);
+  const limit = interactSearchLimit(tight);
+  const minFacing = tight ? 0.45 : 0.12;
+  camera.getWorldDirection(lookDir);
+  const cam = [camera.position.x, camera.position.y, camera.position.z];
+  const look = [lookDir.x, lookDir.y, lookDir.z];
+  const inFront = (point) => isInteractInFront(cam, look, [point.x, point.y, point.z], minFacing);
+
   if (pointerLocked) {
     raycaster.setFromCamera(centerPointer, camera);
     const hits = raycaster.intersectObjects(pickables, false);
-    if (hits.length && hits[0].distance < 14 && hits[0].object.userData.pickKey) {
-      return promptForKey(hits[0].object.userData.pickKey);
+    for (const hit of hits) {
+      if (hit.distance > limit) break;
+      const key = hit.object.userData.pickKey;
+      if (!key) continue;
+      if (tight && state.insideNucleusUI && key === "org:nucleus") continue;
+      if (!inFront(hit.point)) continue;
+      return promptForKey(key);
     }
-    return null;
+    if (tight) return null;
   }
+
   let best = null;
   let bestD = Infinity;
   for (const n of npcNodes) {
+    if (!inFront(n.worldPos)) continue;
     const d = camera.position.distanceTo(n.worldPos);
-    if (d < n.radius && d < bestD) {
+    const reach = Math.min(n.radius, limit);
+    if (d < reach && d < bestD) {
       best = n;
       bestD = d;
     }
@@ -1096,6 +1144,8 @@ function animate() {
   let forceNucleusTransparent = false;
   let viralActive = false;
   let viralMix = 0;
+  let ribosomeHijack = false;
+  let viralPore = false;
   if (virusSystem) {
     let attackState = null;
     if (state.attackType) {
@@ -1112,6 +1162,8 @@ function animate() {
       forceNucleusTransparent = res.forceNucleusTransparent;
       viralActive = res.viralHijack;
       viralMix = res.viralMix;
+      ribosomeHijack = Boolean(res.ribosomeHijack);
+      viralPore = Boolean(res.viralPore);
       if (state.followVirus) {
         const dist = res.followDistance || followOffset.length();
         const k = 1 - Math.exp(-4.8 * dt);
@@ -1161,6 +1213,22 @@ function animate() {
   const dnaState = evaluateDnaTimeline(state.dnaTime);
   nuclearMachinery.update(dnaState, elapsed, nuclearActivity, state.labelMode !== "off" && !state.attackType, motionScale);
 
+  for (const ribo of ribosomeRigs) {
+    ribo.setHijack(ribosomeHijack && ribo.hijackable);
+    ribo.update(elapsed, state.labelMode !== "off", motionScale);
+  }
+  if (poreSystem) {
+    poreSystem.setTraffic({ viral: viralPore, mrna: nuclearMachinery.exportingMrna });
+    let envOpacity = targetOpacity;
+    if (nucleusEnvelopeMesh) {
+      nucleusEnvelopeMesh.traverse((c) => {
+        if (c.isMesh && c.material && c.material.opacity !== undefined) envOpacity = c.material.opacity;
+      });
+    }
+    poreSystem.setEnvelopeOpacity(envOpacity);
+    poreSystem.update(elapsed, motionScale);
+  }
+
   const animElapsed = motionScale ? elapsed : 0;
   const distToBilayer = camera.position.distanceTo(bilayerDemo.anchor);
   bilayerDemo.update(animElapsed, distToBilayer, state.labelMode !== "off");
@@ -1176,6 +1244,7 @@ function animate() {
   controls.update();
   updateNpcCallouts();
   updateInteractPrompt();
+  updateLabelScales(camera);
   renderer.render(scene, camera);
 }
 
@@ -1214,6 +1283,7 @@ window.__CELL_APP__ = {
 // Boot
 buildNpcNodes();
 handleResize();
+watchLabels(cellRoot);
 loadAllModels().catch((err) => {
   if (loadingEl) loadingEl.textContent = "Could not load 3D cell assets.";
   console.error(err);

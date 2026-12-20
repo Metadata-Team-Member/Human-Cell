@@ -1,6 +1,6 @@
 /**
- * Pure camera-strafe and timeline-scrub helpers.
- * No DOM and no Three.js, so node:test can cover the NaN guard.
+ * Pure camera-strafe, timeline-scrub, label-scale, and interact helpers.
+ * No DOM and no Three.js, so node:test can cover them.
  */
 
 export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
@@ -37,7 +37,6 @@ export function safeHorizontalRight(forward, up = [0, 1, 0], epsilon = 1e-3) {
   if (alignment > 0.98 || len < epsilon) {
     const hlen = Math.hypot(fx, fz);
     if (hlen > 1e-4) {
-      // forward × +Y for a flattened forward is (-fz, 0, fx)
       rx = -fz;
       ry = 0;
       rz = fx;
@@ -72,4 +71,30 @@ export function createScrubState() {
       return !this.isScrubbing;
     }
   };
+}
+
+/** Fraction of a label's authored size. Shrinks when the camera is very close. */
+export function spriteScaleFactor(distance, comfortDistance = 4.4, minFactor = 0.26) {
+  if (!Number.isFinite(distance)) return minFactor;
+  const dist = Math.max(0.35, distance);
+  return Math.min(1, Math.max(minFactor, dist / comfortDistance));
+}
+
+/**
+ * True when a world point sits in front of the camera.
+ * Stops [F] offering organelles behind the view during a close follow.
+ */
+export function isInteractInFront(cameraPos, lookDir, point, minFacing = 0.2) {
+  const dx = point[0] - cameraPos[0];
+  const dy = point[1] - cameraPos[1];
+  const dz = point[2] - cameraPos[2];
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return true;
+  const facing = (dx * lookDir[0] + dy * lookDir[1] + dz * lookDir[2]) / dist;
+  return facing >= minFacing;
+}
+
+/** Ray and NPC search distance. Tight during follow-cam and inside the nucleus. */
+export function interactSearchLimit(tight) {
+  return tight ? 2.4 : 14;
 }
