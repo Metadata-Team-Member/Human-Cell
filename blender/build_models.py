@@ -788,26 +788,124 @@ def build_virus_complex():
 
 
 # ---------------------------------------------------------------------------
-# 17. Anatomically Accurate 6-Subunit Hexameric DNA Helicase (v3)
-#     Local X axis = DNA translocation pore (dsDNA enters +X, ssDNA splits -X)
+# Precision Structural Biology Sweep & Rod Helpers (sleek, seamless, zero-bloat)
+# ---------------------------------------------------------------------------
+def _catmull_rom(pts, steps=4):
+    vecs = [Vector(p) for p in pts]
+    if len(vecs) < 3 or steps <= 1:
+        return vecs
+    out = []
+    n = len(vecs)
+    for i in range(n - 1):
+        p0 = vecs[max(0, i - 1)]
+        p1 = vecs[i]
+        p2 = vecs[i + 1]
+        p3 = vecs[min(n - 1, i + 2)]
+        for s in range(steps):
+            t = s / float(steps)
+            t2 = t * t
+            t3 = t2 * t
+            p = 0.5 * (
+                (2.0 * p1)
+                + (-p0 + p2) * t
+                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+            )
+            out.append(p)
+    out.append(vecs[-1])
+    return out
+
+
+def add_sleek_sweep(bm, points, radii, segs=12, cap=True, oval_ratio=1.0, smooth_steps=1):
+    """Seamless parallel-transport lofted tube with zero overlapping-sphere bloat."""
+    pts = _catmull_rom(points, steps=smooth_steps) if smooth_steps > 1 else [Vector(p) for p in points]
+    n = len(pts)
+    if n < 2:
+        return
+    if isinstance(radii, (int, float)):
+        rads = [float(radii)] * n
+    elif len(radii) == n:
+        rads = [float(r) for r in radii]
+    else:
+        rads = []
+        src_n = len(radii) - 1
+        for i in range(n):
+            u = (i / float(n - 1)) * src_n
+            lo = min(int(math.floor(u)), src_n)
+            hi = min(lo + 1, src_n)
+            f = u - lo
+            rads.append(float(radii[lo]) * (1.0 - f) + float(radii[hi]) * f)
+
+    tangents = []
+    for i in range(n):
+        if i == 0:
+            t = pts[1] - pts[0]
+        elif i == n - 1:
+            t = pts[-1] - pts[-2]
+        else:
+            t = pts[i + 1] - pts[i - 1]
+        tangents.append(t.normalized() if t.length > 1e-6 else Vector((0, 0, 1)))
+
+    t0 = tangents[0]
+    ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
+    norm = t0.cross(ref).normalized()
+    rings = []
+    for i in range(n):
+        t = tangents[i]
+        if i > 0:
+            proj = norm - t * norm.dot(t)
+            if proj.length > 1e-6:
+                norm = proj.normalized()
+        binorm = t.cross(norm).normalized()
+        r = rads[i]
+        ring = []
+        for s in range(segs):
+            ang = s * (2.0 * math.pi / segs)
+            offset = norm * (math.cos(ang) * r) + binorm * (math.sin(ang) * r * oval_ratio)
+            ring.append(bm.verts.new(pts[i] + offset))
+        rings.append(ring)
+
+    for i in range(n - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+
+    if cap:
+        tip0 = bm.verts.new(pts[0] - tangents[0] * (rads[0] * 0.55))
+        tip1 = bm.verts.new(pts[-1] + tangents[-1] * (rads[-1] * 0.55))
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((rings[0][sn], rings[0][s], tip0))
+            bm.faces.new((rings[-1][s], rings[-1][sn], tip1))
+
+
+def add_rod(bm, p0, p1, r0, r1=None, segs=10):
+    v0, v1 = Vector(p0), Vector(p1)
+    dv = v1 - v0
+    dist = dv.length
+    if dist < 1e-5:
+        return
+    mid = (v0 + v1) * 0.5
+    rot_q = Vector((0, 0, 1)).rotation_difference(dv.normalized())
+    m = Matrix.Translation(mid) @ rot_q.to_matrix().to_4x4()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=segs,
+        radius1=r0,
+        radius2=r0 if r1 is None else r1,
+        depth=dist,
+        matrix=m,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 17. Anatomically Accurate Hexameric DNA Helicase Ring (v3 — sleek precision)
+#     Local X axis = DNA pore axis
 #     Child meshes: Subunit_1..6, ATP_Pocket_1..6, Central_Pore_Collar
 # ---------------------------------------------------------------------------
-def add_smooth_chain(bm, points, radii, segs=12):
-    """Connect 3D points with smooth tapered cylinders and spherical joints (zero twist!)."""
-    for i, (p, r) in enumerate(zip(points, radii)):
-        add_icosphere(bm, radius=r, center=p, subdivisions=2)
-        if i < len(points) - 1:
-            p0 = Vector(p)
-            p1 = Vector(points[i + 1])
-            dv = p1 - p0
-            dist = dv.length
-            if dist > 1e-4:
-                mid = (p0 + p1) * 0.5
-                rot_q = Vector((0, 0, 1)).rotation_difference(dv.normalized())
-                m = Matrix.Translation(mid) @ rot_q.to_matrix().to_4x4()
-                bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r, radius2=radii[i + 1], depth=dist, matrix=m)
-
-
 def build_dna_helicase_hexamer():
     reset_scene()
     subunit_colors = [
@@ -818,46 +916,57 @@ def build_dna_helicase_hexamer():
         ("Subunit_5", "#2dd4bf", "#0f766e"),  # Teal
         ("Subunit_6", "#f43f5e", "#be123c"),  # Coral-Rose
     ]
-    mat_pocket = make_mat("ATPPocketGlow", "#fde047", roughness=0.24, metallic=0.14, emission="#f59e0b", emission_strength=0.72)
-    mat_collar = make_mat("CentralPoreCollar", "#a78bfa", roughness=0.30, metallic=0.12, emission="#6d28d9", emission_strength=0.36)
+    mat_pocket = make_mat("ATPPocketGlow", "#fde047", roughness=0.20, metallic=0.18, emission="#f59e0b", emission_strength=0.82)
+    mat_collar = make_mat("CentralPoreCollar", "#a78bfa", roughness=0.28, metallic=0.16, emission="#6d28d9", emission_strength=0.38)
 
-    major_r = 0.28
+    major_r = 0.285
     for idx, (name, base_hex, em_hex) in enumerate(subunit_colors):
-        mat = make_mat(f"{name}_Mat", base_hex, roughness=0.30, metallic=0.06, emission=em_hex, emission_strength=0.26)
+        mat = make_mat(f"{name}_Mat", base_hex, roughness=0.28, metallic=0.08, emission=em_hex, emission_strength=0.26)
         bm = bmesh.new()
         a0 = idx * (2.0 * math.pi / 6.0)
-        # Sculpt a plump, smooth organic kidney-bean protein lobe sweeping ~52 degrees around the ring
-        pts = []
-        rads = []
+
+        # Sleek curved crescent lobe with clear inter-subunit clefts (no caterpillar ribs)
+        pts, rads = [], []
+        for k in range(11):
+            u = k / 10.0
+            ang = a0 + (u - 0.5) * 0.78
+            r = major_r + 0.022 * math.sin(u * math.pi)
+            x = 0.028 * math.sin((u - 0.5) * math.pi)
+            pts.append((x, r * math.cos(ang), r * math.sin(ang)))
+            rads.append(0.024 + 0.030 * math.sin(u * math.pi))
+        add_sleek_sweep(bm, pts, rads, segs=14, cap=True, oval_ratio=0.74)
+
+        # Fine outer alpha-helix structural ridge accent
+        ridge_pts, ridge_rads = [], []
         for k in range(7):
             u = k / 6.0
-            ang = a0 + (u - 0.5) * 0.88
-            r = major_r + 0.030 * math.sin(u * math.pi)
-            x = 0.035 * math.sin((u - 0.5) * math.pi)
-            pts.append((x, r * math.cos(ang), r * math.sin(ang)))
-            rads.append(0.072 + 0.046 * math.sin(u * math.pi))
-        add_smooth_chain(bm, pts, rads, segs=14)
+            ang = a0 + (u - 0.5) * 0.56
+            r = major_r + 0.056 + 0.010 * math.sin(u * math.pi)
+            x = -0.018 + 0.024 * math.sin((u - 0.5) * math.pi)
+            ridge_pts.append((x, r * math.cos(ang), r * math.sin(ang)))
+            ridge_rads.append(0.012 + 0.008 * math.sin(u * math.pi))
+        add_sleek_sweep(bm, ridge_pts, ridge_rads, segs=10, cap=True)
 
-        # Inner DNA-gripping beta-hairpin claw reaching smoothly toward central pore
+        # Slender inner DNA-gripping beta-hairpin claw reaching smoothly toward the central pore
         claw_pts = [
-            (0.02, (major_r - 0.03) * math.cos(a0), (major_r - 0.03) * math.sin(a0)),
-            (-0.04, 0.175 * math.cos(a0 + 0.14), 0.175 * math.sin(a0 + 0.14)),
-            (-0.08, 0.142 * math.cos(a0 + 0.24), 0.142 * math.sin(a0 + 0.24)),
+            (0.015, (major_r - 0.035) * math.cos(a0 - 0.05), (major_r - 0.035) * math.sin(a0 - 0.05)),
+            (-0.025, 0.195 * math.cos(a0 + 0.10), 0.195 * math.sin(a0 + 0.10)),
+            (-0.065, 0.145 * math.cos(a0 + 0.22), 0.145 * math.sin(a0 + 0.22)),
         ]
-        add_smooth_chain(bm, claw_pts, [0.044, 0.034, 0.026], segs=10)
+        add_sleek_sweep(bm, claw_pts, [0.020, 0.015, 0.010], segs=10, cap=True, smooth_steps=3)
         add_mesh_obj(name, bm, mat, smooth=True)
 
-        # Recessed glowing ATP-binding cleft at the interface between Subunit_i and Subunit_(i+1)
+        # Crisp recessed glowing ATP-binding cleft jewel between adjacent subunits
         a_int = a0 + (math.pi / 6.0)
         bm_p = bmesh.new()
-        p_center = (0.04, (major_r + 0.055) * math.cos(a_int), (major_r + 0.055) * math.sin(a_int))
-        add_icosphere(bm_p, radius=0.046, center=p_center, subdivisions=2)
+        p_center = (0.032, (major_r + 0.015) * math.cos(a_int), (major_r + 0.015) * math.sin(a_int))
+        add_icosphere(bm_p, radius=0.026, center=p_center, subdivisions=2, scale=(0.85, 1.0, 1.0))
         add_mesh_obj(f"ATP_Pocket_{idx + 1}", bm_p, mat_pocket, smooth=True)
 
-    # Central axial pore guide collar (in YZ plane, axis along local X)
+    # Razor-slim central axial pore guide collar (in YZ plane, axis along local X)
     bm_col = bmesh.new()
     m_yz = Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
-    add_torus(bm_col, major_r=0.145, minor_r=0.024, major_segs=24, minor_segs=8, matrix=m_yz)
+    add_torus(bm_col, major_r=0.138, minor_r=0.013, major_segs=32, minor_segs=10, matrix=m_yz)
     add_mesh_obj("Central_Pore_Collar", bm_col, mat_collar, smooth=True)
     export_glb("dna_helicase_hexamer.glb")
 
@@ -869,305 +978,419 @@ def build_dna_helicase_hexamer():
 # ---------------------------------------------------------------------------
 def build_dna_polymerase_clamp():
     reset_scene()
-    mat_clamp = make_mat("BetaClampMat", "#2dd4bf", roughness=0.28, metallic=0.12, emission="#0f766e", emission_strength=0.34)
-    mat_core = make_mat("PolyCoreMat", "#38bdf8", roughness=0.30, metallic=0.08, emission="#0369a1", emission_strength=0.34)
+    mat_clamp = make_mat("BetaClampMat", "#2dd4bf", roughness=0.26, metallic=0.14, emission="#0f766e", emission_strength=0.34)
+    mat_core = make_mat("PolyCoreMat", "#38bdf8", roughness=0.28, metallic=0.10, emission="#0369a1", emission_strength=0.34)
 
+    # Sleek dimeric Sliding Beta-Clamp ring (half the old tube thickness, crisp clasp collars + inner beta-sheet ribs)
     bm_cl = bmesh.new()
     m_yz = Matrix.Translation((0.12, 0.0, 0.0)) @ Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
-    add_torus(bm_cl, major_r=0.175, minor_r=0.056, major_segs=24, minor_segs=10, matrix=m_yz)
-    add_icosphere(bm_cl, radius=0.068, center=(0.12, 0.18, 0.0), subdivisions=2)
-    add_icosphere(bm_cl, radius=0.068, center=(0.12, -0.18, 0.0), subdivisions=2)
+    add_torus(bm_cl, major_r=0.185, minor_r=0.024, major_segs=32, minor_segs=12, matrix=m_yz)
+    for y_c in (0.185, -0.185):
+        add_uv_sphere(bm_cl, radius=0.032, center=(0.12, y_c, 0.0), segs=14, rings=10, scale=(1.25, 0.85, 0.85))
+    for k in range(6):
+        ang = k * (math.pi / 3.0) + 0.26
+        r_in, r_out = 0.145, 0.178
+        add_rod(bm_cl, (0.12, r_in * math.cos(ang), r_in * math.sin(ang)), (0.12, r_out * math.cos(ang), r_out * math.sin(ang)), 0.011, 0.013, segs=8)
     add_mesh_obj("Sliding_Beta_Clamp", bm_cl, mat_clamp, smooth=True)
 
-    # Smooth C-shaped Catalytic Core (Palm, Fingers, Thumb) with zero twist!
+    # Sleek sculpted Catalytic Core: compact Palm plate + 3 distinct slender Fingers helices + arched Thumb + clamp tether
     bm_core = bmesh.new()
-    add_uv_sphere(bm_core, radius=0.125, center=(-0.10, 0.0, -0.12), segs=18, rings=12, scale=(1.32, 1.05, 0.72))
-    add_smooth_chain(bm_core, [(-0.08, 0.08, -0.08), (-0.10, 0.17, 0.04), (-0.10, 0.11, 0.15), (-0.10, 0.01, 0.18)], [0.062, 0.064, 0.058, 0.052], segs=12)
-    add_smooth_chain(bm_core, [(-0.12, -0.08, -0.08), (-0.14, -0.16, 0.03), (-0.12, -0.10, 0.13)], [0.058, 0.060, 0.050], segs=12)
-    add_smooth_chain(bm_core, [(-0.02, 0.0, -0.12), (0.06, 0.0, -0.15), (0.12, 0.0, -0.17)], [0.038, 0.036, 0.036], segs=10)
+    add_uv_sphere(bm_core, radius=0.092, center=(-0.10, 0.0, -0.115), segs=18, rings=12, scale=(1.28, 0.92, 0.44))
+    for dx, dy_tip, dz_tip in ((-0.045, 0.02, 0.165), (0.0, 0.0, 0.185), (0.045, 0.03, 0.155)):
+        f_pts = [
+            (-0.10 + dx, 0.06, -0.10),
+            (-0.10 + dx, 0.165, 0.025),
+            (-0.10 + dx, 0.115, 0.130),
+            (-0.10 + dx, dy_tip, dz_tip),
+        ]
+        add_sleek_sweep(bm_core, f_pts, [0.020, 0.022, 0.018, 0.014], segs=10, cap=True, smooth_steps=3)
+    t_pts = [
+        (-0.11, -0.06, -0.10),
+        (-0.13, -0.160, 0.020),
+        (-0.12, -0.115, 0.118),
+        (-0.11, -0.045, 0.140),
+    ]
+    add_sleek_sweep(bm_core, t_pts, [0.022, 0.024, 0.020, 0.015], segs=10, cap=True, smooth_steps=3)
+    tether_pts = [(-0.01, 0.0, -0.115), (0.055, 0.0, -0.155), (0.12, 0.0, -0.178)]
+    add_sleek_sweep(bm_core, tether_pts, [0.015, 0.013, 0.014], segs=10, cap=True, smooth_steps=3)
     add_mesh_obj("Catalytic_Palm_Fingers_Thumb", bm_core, mat_core, smooth=True)
     export_glb("dna_polymerase_clamp.glb")
 
 
 # ---------------------------------------------------------------------------
-# 19. ATP Energy Starburst + Triphosphate Chain (v3)
+# 19. ATP Energy Starburst + Triphosphate Chain (v3 — crisp sharp rays & bonds)
 #     Child meshes: ATP_Core, Phosphate_1, Phosphate_2, Phosphate_3
 # ---------------------------------------------------------------------------
 def build_atp_energy_star():
     reset_scene()
-    mat_core = make_mat("ATPCoreGlow", "#fde047", roughness=0.20, metallic=0.12, emission="#f59e0b", emission_strength=0.85)
-    mat_phos = make_mat("PhosphateMat", "#fb923c", roughness=0.24, metallic=0.14, emission="#ea580c", emission_strength=0.65)
+    mat_core = make_mat("ATPCoreGlow", "#fde047", roughness=0.18, metallic=0.16, emission="#f59e0b", emission_strength=0.90)
+    mat_phos = make_mat("PhosphateMat", "#fb923c", roughness=0.22, metallic=0.16, emission="#ea580c", emission_strength=0.68)
 
     bm_c = bmesh.new()
-    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.115)
+    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.068)
     for v in list(bm_c.verts):
         normal = v.co.normalized()
         rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(normal * 0.11) @ rot_q.to_matrix().to_4x4()
-        bmesh.ops.create_cone(bm_c, cap_ends=True, cap_tris=False, segments=6, radius1=0.038, radius2=0.004, depth=0.085, matrix=m @ Matrix.Translation((0, 0, 0.035)))
+        m = Matrix.Translation(normal * 0.062) @ rot_q.to_matrix().to_4x4()
+        bmesh.ops.create_cone(
+            bm_c,
+            cap_ends=True,
+            cap_tris=False,
+            segments=6,
+            radius1=0.020,
+            radius2=0.002,
+            depth=0.098,
+            matrix=m @ Matrix.Translation((0, 0, 0.044)),
+        )
     add_mesh_obj("ATP_Core", bm_c, mat_core, smooth=False)
 
-    for i, x_pos in enumerate((0.18, 0.28, 0.38), start=1):
+    prev_x = 0.070
+    for i, x_pos in enumerate((0.175, 0.275, 0.375), start=1):
         bm_p = bmesh.new()
-        add_icosphere(bm_p, radius=0.044, center=(x_pos, 0.0, 0.0), subdivisions=2)
+        add_icosphere(bm_p, radius=0.029, center=(x_pos, 0.0, 0.0), subdivisions=2)
+        add_rod(bm_p, (prev_x, 0.0, 0.0), (x_pos - 0.024, 0.0, 0.0), 0.008, 0.008, segs=8)
         add_mesh_obj(f"Phosphate_{i}", bm_p, mat_phos, smooth=True)
+        prev_x = x_pos + 0.024
     export_glb("atp_energy_star.glb")
 
 
 # ---------------------------------------------------------------------------
-# 20. Cytoplasmic Dynein Motor Protein (v3)
+# 20. Cytoplasmic Dynein Motor Protein (v3 — slender AAA+ rings & coiled-coil stalks)
 #     Walks along microtubule (-Y in glTF = -Z in Blender), carries cargo at +Y (+Z in Blender)
 #     Child meshes: Motor_Head_Left, Motor_Head_Right, Stalk_Left, Stalk_Right, Cargo_Tail_Complex
 # ---------------------------------------------------------------------------
 def build_dynein_motor():
     reset_scene()
-    mat_head = make_mat("DyneinHeadMat", "#4ade80", roughness=0.28, metallic=0.12, emission="#15803d", emission_strength=0.45)
-    mat_stalk = make_mat("DyneinStalkMat", "#2dd4bf", roughness=0.30, metallic=0.14, emission="#0f766e", emission_strength=0.40)
-    mat_tail = make_mat("DyneinTailMat", "#38bdf8", roughness=0.30, metallic=0.12, emission="#0284c7", emission_strength=0.38)
+    mat_head = make_mat("DyneinHeadMat", "#4ade80", roughness=0.26, metallic=0.14, emission="#15803d", emission_strength=0.44)
+    mat_stalk = make_mat("DyneinStalkMat", "#2dd4bf", roughness=0.28, metallic=0.14, emission="#0f766e", emission_strength=0.40)
+    mat_tail = make_mat("DyneinTailMat", "#38bdf8", roughness=0.28, metallic=0.14, emission="#0284c7", emission_strength=0.38)
 
-    for side, y_b in (("Left", -0.13), ("Right", 0.13)):
+    for side, y_b in (("Left", -0.115), ("Right", 0.115)):
         bm_h = bmesh.new()
-        m_h = Matrix.Translation((0.0, y_b, -0.14)) @ Euler((math.pi / 2.0, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
-        add_torus(bm_h, major_r=0.088, minor_r=0.042, major_segs=18, minor_segs=8, matrix=m_h)
+        m_h = Matrix.Translation((0.0, y_b, -0.13)) @ Euler((math.pi / 2.0, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+        add_torus(bm_h, major_r=0.095, minor_r=0.017, major_segs=28, minor_segs=10, matrix=m_h)
+        for k in range(6):
+            ang = k * (math.pi / 3.0)
+            cx = 0.095 * math.cos(ang)
+            cz = -0.13 + 0.095 * math.sin(ang)
+            add_uv_sphere(bm_h, radius=0.022, center=(cx, y_b, cz), segs=12, rings=8, scale=(1.0, 0.78, 1.0))
         add_mesh_obj(f"Motor_Head_{side}", bm_h, mat_head, smooth=True)
 
         bm_s = bmesh.new()
-        x_step = 0.05 if side == "Left" else -0.05
-        add_smooth_chain(bm_s, [(0.0, y_b, -0.22), (x_step * 0.6, y_b * 0.9, -0.32), (x_step, y_b * 0.85, -0.40)], [0.022, 0.020, 0.038], segs=10)
+        dx_f = 0.042 if side == "Left" else -0.042
+        s_pts = [
+            (0.0, y_b, -0.22),
+            (dx_f * 0.55, y_b * 0.92, -0.31),
+            (dx_f, y_b * 0.85, -0.40),
+        ]
+        add_sleek_sweep(bm_s, s_pts, [0.010, 0.009, 0.009], segs=10, cap=True, smooth_steps=3)
+        add_uv_sphere(bm_s, radius=0.022, center=(dx_f, y_b * 0.85, -0.415), segs=12, rings=8, scale=(1.35, 0.85, 0.65))
         add_mesh_obj(f"Stalk_{side}", bm_s, mat_stalk, smooth=True)
 
     bm_t = bmesh.new()
-    add_smooth_chain(bm_t, [(0.0, -0.13, -0.05), (0.0, -0.06, 0.10), (0.0, 0.0, 0.24)], [0.032, 0.030, 0.034], segs=10)
-    add_smooth_chain(bm_t, [(0.0, 0.13, -0.05), (0.0, 0.06, 0.10), (0.0, 0.0, 0.24)], [0.032, 0.030, 0.034], segs=10)
-    add_torus(bm_t, major_r=0.14, minor_r=0.034, major_segs=18, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, 0.26)))
+    add_sleek_sweep(bm_t, [(0.0, -0.115, -0.04), (0.0, -0.055, 0.05), (0.0, 0.0, 0.13)], [0.013, 0.012, 0.013], segs=10, cap=True, smooth_steps=3)
+    add_sleek_sweep(bm_t, [(0.0, 0.115, -0.04), (0.0, 0.055, 0.05), (0.0, 0.0, 0.13)], [0.013, 0.012, 0.013], segs=10, cap=True, smooth_steps=3)
+    add_sleek_sweep(bm_t, [(0.0, 0.0, 0.12), (0.0, 0.0, 0.25), (0.0, 0.0, 0.36)], [0.015, 0.014, 0.015], segs=12, cap=True)
+    add_torus(bm_t, major_r=0.125, minor_r=0.015, major_segs=30, minor_segs=10, matrix=Matrix.Translation((0.0, 0.0, 0.36)))
+    add_rod(bm_t, (0.0, 0.0, 0.31), (0.122, 0.0, 0.36), 0.008, 0.008, segs=8)
+    add_rod(bm_t, (0.0, 0.0, 0.31), (-0.122, 0.0, 0.36), 0.008, 0.008, segs=8)
     add_mesh_obj("Cargo_Tail_Complex", bm_t, mat_tail, smooth=True)
     export_glb("dynein_motor.glb")
 
 
-
 # ---------------------------------------------------------------------------
-# 21. Human 80S Ribosome Translating mRNA + tRNAs + Polypeptide (v3 Trio)
-#     Local X axis = mRNA strand, +Y = 60S Large Subunit & polypeptide exit, -Y = 40S Small Subunit
+# 21. Human 80S Ribosome Translating mRNA + tRNA (v3 — sleek cryo-EM silhouette)
+#     Local X axis = mRNA strand; +Y (glTF) = +Z (Blender): 60S on top, 40S below
 #     Child meshes: Subunit_60S_Large, Subunit_40S_Small, mRNA_Strand,
-#                   tRNA_A_Site, tRNA_P_Site, tRNA_E_Site, Nascent_Polypeptide
+#                   tRNA_E_Site, tRNA_P_Site, tRNA_A_Site, Nascent_Polypeptide
 # ---------------------------------------------------------------------------
 def build_ribosome_translation():
     reset_scene()
-    mat_60s = make_mat("Ribosome60S", "#fb7185", roughness=0.34, metallic=0.06, emission="#be123c", emission_strength=0.26)
-    mat_40s = make_mat("Ribosome40S", "#38bdf8", roughness=0.34, metallic=0.06, emission="#0369a1", emission_strength=0.26)
-    mat_mrna = make_mat("mRNAStrand", "#fbbf24", roughness=0.26, metallic=0.08, emission="#d97706", emission_strength=0.58)
-    mat_trna_e = make_mat("tRNA_E_Mat", "#a78bfa", roughness=0.28, metallic=0.08, emission="#6d28d9", emission_strength=0.45)
-    mat_trna_p = make_mat("tRNA_P_Mat", "#4ade80", roughness=0.28, metallic=0.08, emission="#15803d", emission_strength=0.50)
-    mat_trna_a = make_mat("tRNA_A_Mat", "#2dd4bf", roughness=0.28, metallic=0.08, emission="#0f766e", emission_strength=0.48)
-    mat_poly = make_mat("PolypeptideMat", "#fde047", roughness=0.24, metallic=0.10, emission="#f59e0b", emission_strength=0.62)
+    mat_60s = make_mat("Ribosome60SMat", "#fb7185", roughness=0.34, metallic=0.06, emission="#be123c", emission_strength=0.22)
+    mat_40s = make_mat("Ribosome40SMat", "#38bdf8", roughness=0.34, metallic=0.06, emission="#0369a1", emission_strength=0.24)
+    mat_mrna = make_mat("MRNAStrandMat", "#facc15", roughness=0.24, metallic=0.14, emission="#ca8a04", emission_strength=0.58)
+    mat_trna_e = make_mat("TRNA_E_Mat", "#a78bfa", roughness=0.28, metallic=0.10, emission="#6d28d9", emission_strength=0.36)
+    mat_trna_p = make_mat("TRNA_P_Mat", "#4ade80", roughness=0.26, metallic=0.10, emission="#15803d", emission_strength=0.40)
+    mat_trna_a = make_mat("TRNA_A_Mat", "#2dd4bf", roughness=0.26, metallic=0.10, emission="#0f766e", emission_strength=0.38)
+    mat_poly = make_mat("PolypeptideMat", "#fde047", roughness=0.24, metallic=0.12, emission="#eab308", emission_strength=0.48)
 
-    # Note: Blender +Z -> glTF +Y (up), Blender -Y -> glTF +Z (front)
-    # 1. Subunit_60S_Large (upper domed crown + central protuberance + L1/P shoulders, open slightly in front so tRNAs are visible!)
+    # 1. Subunit_60S_Large — sleek, streamlined cryo-EM crown (thin in Y depth, crisp L1 & P stalks, clear decoding cleft)
     bm_60 = bmesh.new()
-    # Main back/top body lobes
-    add_uv_sphere(bm_60, radius=0.26, center=(0.0, 0.10, 0.22), segs=22, rings=14, scale=(1.42, 0.85, 0.92))
-    # Central protuberance crown at top
-    add_uv_sphere(bm_60, radius=0.13, center=(0.0, 0.08, 0.42), segs=16, rings=10, scale=(1.05, 0.88, 0.95))
-    # Left (L1) & Right (P-stalk) shoulders
-    add_uv_sphere(bm_60, radius=0.14, center=(-0.30, 0.02, 0.26), segs=16, rings=10, scale=(0.95, 0.85, 1.15))
-    add_uv_sphere(bm_60, radius=0.13, center=(0.32, 0.04, 0.24), segs=16, rings=10, scale=(1.10, 0.80, 0.92))
-    # Polypeptide exit tunnel collar at top-back
-    add_torus(bm_60, major_r=0.068, minor_r=0.022, major_segs=16, minor_segs=8, matrix=Matrix.Translation((0.0, 0.08, 0.49)))
+    arch_pts = [
+        (-0.27, -0.02, 0.21),
+        (-0.14, -0.03, 0.29),
+        (0.00, -0.03, 0.31),
+        (0.14, -0.03, 0.29),
+        (0.27, -0.02, 0.21),
+    ]
+    add_sleek_sweep(bm_60, arch_pts, [0.068, 0.102, 0.112, 0.098, 0.064], segs=16, cap=True, oval_ratio=0.72, smooth_steps=3)
+    add_uv_sphere(bm_60, radius=0.072, center=(0.0, -0.02, 0.42), segs=16, rings=10, scale=(1.15, 0.72, 0.92))
+    add_sleek_sweep(bm_60, [(-0.25, -0.02, 0.24), (-0.34, -0.01, 0.28), (-0.40, 0.01, 0.34)], [0.036, 0.024, 0.016], segs=12, cap=True, smooth_steps=3)
+    add_sleek_sweep(bm_60, [(0.25, -0.02, 0.24), (0.35, -0.01, 0.27), (0.43, 0.02, 0.33)], [0.032, 0.020, 0.013], segs=12, cap=True, smooth_steps=3)
+    add_torus(bm_60, major_r=0.044, minor_r=0.012, major_segs=20, minor_segs=8, matrix=Matrix.Translation((0.02, -0.02, 0.47)))
     add_mesh_obj("Subunit_60S_Large", bm_60, mat_60s, smooth=True)
 
-    # 2. Subunit_40S_Small (lower decoding cradle with head/beak & body)
+    # 2. Subunit_40S_Small — sleek, slim lower decoding subunit (platform -X, body center, head +X)
     bm_40 = bmesh.new()
-    add_uv_sphere(bm_40, radius=0.20, center=(-0.05, 0.06, -0.20), segs=20, rings=12, scale=(1.55, 0.92, 0.72))
-    add_uv_sphere(bm_40, radius=0.13, center=(0.24, -0.02, -0.15), segs=16, rings=10, scale=(1.12, 0.88, 0.82))
-    add_uv_sphere(bm_40, radius=0.12, center=(-0.26, 0.02, -0.16), segs=16, rings=10, scale=(0.95, 0.88, 0.85))
+    s40_pts = [
+        (-0.24, -0.02, -0.15),
+        (-0.10, -0.02, -0.20),
+        (0.06, -0.02, -0.20),
+        (0.22, -0.01, -0.14),
+    ]
+    add_sleek_sweep(bm_40, s40_pts, [0.048, 0.068, 0.072, 0.056], segs=16, cap=True, oval_ratio=0.72, smooth_steps=3)
+    add_uv_sphere(bm_40, radius=0.056, center=(0.24, 0.01, -0.11), segs=14, rings=10, scale=(1.18, 0.72, 0.85))
     add_mesh_obj("Subunit_40S_Small", bm_40, mat_40s, smooth=True)
 
-    # 3. mRNA_Strand threading cleanly along local X axis (-0.68 to +0.68) with codon base teeth
+    # 3. mRNA_Strand — delicate golden ribbon along local X with crisp slender codon pins
     bm_m = bmesh.new()
-    m_pts = [(-0.66 + 1.32 * (k / 14.0), -0.08 + 0.03 * math.sin(k * 0.7), -0.04 + 0.015 * math.cos(k * 0.9)) for k in range(15)]
-    add_smooth_chain(bm_m, m_pts, [0.024] * len(m_pts), segs=8)
-    for k in range(1, 14):
-        px, py, pz = m_pts[k]
-        add_icosphere(bm_m, radius=0.022, center=(px, py - 0.02, pz + 0.032), subdivisions=1)
+    m_pts = []
+    for k in range(25):
+        u = k / 24.0
+        x = -0.68 + u * 1.36
+        y = 0.055 + 0.012 * math.sin(u * math.pi * 4.0)
+        z = -0.055 + 0.010 * math.cos(u * math.pi * 3.0)
+        m_pts.append((x, y, z))
+    add_sleek_sweep(bm_m, m_pts, 0.011, segs=10, cap=True)
+    for k in range(19):
+        x = -0.61 + k * 0.068
+        u = (x + 0.68) / 1.36
+        y = 0.055 + 0.012 * math.sin(u * math.pi * 4.0)
+        z = -0.055 + 0.010 * math.cos(u * math.pi * 3.0)
+        add_rod(bm_m, (x, y, z), (x, y, z + 0.044), 0.0055, 0.0055, segs=8)
+        add_icosphere(bm_m, radius=0.0085, center=(x, y, z + 0.046), subdivisions=1)
     add_mesh_obj("mRNA_Strand", bm_m, mat_mrna, smooth=True)
 
-    # 4. Three L-shaped tRNAs (E-site left, P-site middle, A-site right) bridging mRNA up into 60S!
-    for name, x_off, mat_t in (("tRNA_E_Site", -0.15, mat_trna_e), ("tRNA_P_Site", 0.0, mat_trna_p), ("tRNA_A_Site", 0.15, mat_trna_a)):
+    # 4. Slender L-shaped tRNAs at E (-X), P (center), A (+X) with clear negative space between each
+    trna_specs = [
+        ("tRNA_E_Site", -0.165, mat_trna_e, -0.03),
+        ("tRNA_P_Site", 0.000, mat_trna_p, 0.00),
+        ("tRNA_A_Site", 0.165, mat_trna_a, 0.03),
+    ]
+    for name, tx, mat_t, lean in trna_specs:
         bm_t = bmesh.new()
         pts = [
-            (x_off, -0.08, -0.01),   # anticodon loop touching mRNA
-            (x_off, -0.11, 0.09),    # vertical stem
-            (x_off + 0.02, -0.08, 0.18),  # elbow
-            (x_off + 0.04, 0.01, 0.22),   # acceptor arm entering 60S PTC
+            (tx, 0.055, -0.015),
+            (tx + lean * 0.25, 0.055, 0.075),
+            (tx + lean * 0.55, 0.045, 0.165),
+            (tx + lean * 0.90, -0.010, 0.205),
+            (tx + lean * 1.15, -0.045, 0.185),
         ]
-        add_smooth_chain(bm_t, pts, [0.030, 0.028, 0.032, 0.026], segs=10)
+        add_sleek_sweep(bm_t, pts, [0.013, 0.012, 0.014, 0.012, 0.010], segs=10, cap=True, smooth_steps=3)
+        add_icosphere(bm_t, radius=0.016, center=(tx, 0.055, -0.012), subdivisions=1)
         add_mesh_obj(name, bm_t, mat_t, smooth=True)
 
-    # 5. Nascent_Polypeptide emerging from top exit tunnel (+Z in Blender = +Y in glTF)
+    # 5. Nascent_Polypeptide — fine beaded amino-acid chain emerging gracefully from 60S exit tunnel (+Z)
     bm_p = bmesh.new()
-    p_pts = []
-    for k in range(10):
-        t = k / 9.0
-        px = 0.02 + 0.16 * math.sin(t * math.pi * 1.4)
-        py = 0.08 - 0.10 * t + 0.04 * math.cos(t * math.pi * 2.2)
-        pz = 0.44 + t * 0.42
-        p_pts.append((px, py, pz))
-    add_smooth_chain(bm_p, p_pts, [0.034] * len(p_pts), segs=10)
+    poly_pts = []
+    for k in range(18):
+        u = k / 17.0
+        px = 0.02 + 0.095 * math.sin(u * math.pi * 2.1) - 0.14 * (u ** 1.3)
+        py = -0.02 + 0.065 * math.cos(u * math.pi * 2.0)
+        pz = 0.46 + u * 0.42
+        poly_pts.append((px, py, pz))
+    add_sleek_sweep(bm_p, poly_pts, 0.0095, segs=10, cap=True)
+    for k in range(1, len(poly_pts), 2):
+        add_icosphere(bm_p, radius=0.019, center=poly_pts[k], subdivisions=2)
     add_mesh_obj("Nascent_Polypeptide", bm_p, mat_poly, smooth=True)
     export_glb("ribosome_translation.glb")
 
 
 # ---------------------------------------------------------------------------
-# 22. Mitochondrial ATP Synthase (F0/F1 Rotary Motor) (v3 Trio)
-#     Local Y axis = rotary axis (F0 c-ring at -Y, F1 catalytic head at +Y)
+# 22. Mitochondrial ATP Synthase (F0/F1 Rotary Motor, v3 — precision turbine)
+#     Local Y (glTF) = Z (Blender) rotary axis: F0 c-ring at -Y, F1 crown at +Y
 #     Child meshes: F0_C_Ring_Rotor, F0_A_Subunit_Channel, Central_Gamma_Stalk,
 #                   Peripheral_Stator_Arm, F1_Alpha_1..3, F1_Beta_1..3, OSCP_Crown_Cap
 # ---------------------------------------------------------------------------
 def build_atp_synthase():
     reset_scene()
-    mat_cring = make_mat("F0CRingMat", "#2dd4bf", roughness=0.28, metallic=0.14, emission="#0f766e", emission_strength=0.38)
-    mat_asub = make_mat("F0ASubunitMat", "#818cf8", roughness=0.32, metallic=0.10, emission="#4338ca", emission_strength=0.32)
-    mat_gamma = make_mat("GammaStalkMat", "#fde047", roughness=0.24, metallic=0.14, emission="#ca8a04", emission_strength=0.58)
-    mat_stator = make_mat("StatorArmMat", "#38bdf8", roughness=0.30, metallic=0.14, emission="#0369a1", emission_strength=0.34)
-    mat_alpha = make_mat("F1AlphaMat", "#fbbf24", roughness=0.30, metallic=0.08, emission="#b45309", emission_strength=0.28)
-    mat_beta = make_mat("F1BetaMat", "#fb923c", roughness=0.28, metallic=0.08, emission="#c2410c", emission_strength=0.34)
-    mat_oscp = make_mat("OSCPCapMat", "#a78bfa", roughness=0.28, metallic=0.12, emission="#6d28d9", emission_strength=0.38)
+    mat_cring = make_mat("F0CRingMat", "#2dd4bf", roughness=0.26, metallic=0.14, emission="#0f766e", emission_strength=0.34)
+    mat_asub = make_mat("F0ASubMat", "#818cf8", roughness=0.30, metallic=0.12, emission="#4338ca", emission_strength=0.30)
+    mat_gamma = make_mat("GammaStalkMat", "#facc15", roughness=0.22, metallic=0.16, emission="#ca8a04", emission_strength=0.50)
+    mat_stator = make_mat("StatorArmMat", "#38bdf8", roughness=0.28, metallic=0.14, emission="#0369a1", emission_strength=0.32)
+    mat_alpha = make_mat("F1AlphaMat", "#fbbf24", roughness=0.28, metallic=0.08, emission="#b45309", emission_strength=0.24)
+    mat_beta = make_mat("F1BetaMat", "#fb923c", roughness=0.28, metallic=0.08, emission="#c2410c", emission_strength=0.28)
+    mat_oscp = make_mat("OSCPCapMat", "#a78bfa", roughness=0.28, metallic=0.14, emission="#6d28d9", emission_strength=0.32)
 
-    # 1. F0_C_Ring_Rotor: 8 transmembrane c-subunit helices in a vertical rotor cylinder (Blender Z = -0.46..-0.18)
+    # 1. F0_C_Ring_Rotor — 10 slender vertical transmembrane alpha-helix rods with crisp gaps + slim top/bottom loop rings
     bm_cr = bmesh.new()
-    c_rad = 0.145
-    for k in range(8):
-        a = k * (2.0 * math.pi / 8.0)
-        cx, cy = c_rad * math.cos(a), c_rad * math.sin(a)
-        add_smooth_chain(bm_cr, [(cx, cy, -0.44), (cx, cy, -0.20)], [0.042, 0.042], segs=10)
-    add_torus(bm_cr, major_r=c_rad, minor_r=0.022, major_segs=20, minor_segs=6, matrix=Matrix.Translation((0, 0, -0.44)))
-    add_torus(bm_cr, major_r=c_rad, minor_r=0.022, major_segs=20, minor_segs=6, matrix=Matrix.Translation((0, 0, -0.20)))
+    r_cring = 0.142
+    for k in range(10):
+        ang = k * (2.0 * math.pi / 10.0)
+        cx, cy = r_cring * math.cos(ang), r_cring * math.sin(ang)
+        add_rod(bm_cr, (cx, cy, -0.45), (cx, cy, -0.20), 0.017, 0.017, segs=10)
+        add_icosphere(bm_cr, radius=0.018, center=(cx, cy, -0.45), subdivisions=1)
+        add_icosphere(bm_cr, radius=0.018, center=(cx, cy, -0.20), subdivisions=1)
+    add_torus(bm_cr, major_r=r_cring, minor_r=0.011, major_segs=30, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.445)))
+    add_torus(bm_cr, major_r=r_cring, minor_r=0.011, major_segs=30, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.205)))
     add_mesh_obj("F0_C_Ring_Rotor", bm_cr, mat_cring, smooth=True)
 
-    # 2. F0_A_Subunit_Channel (proton half-channel housing beside the c-ring at +X)
+    # 2. F0_A_Subunit_Channel — compact 4-helix proton half-channel bundle beside c-ring (no giant egg!)
     bm_a = bmesh.new()
-    add_uv_sphere(bm_a, radius=0.11, center=(0.25, 0.0, -0.32), segs=16, rings=12, scale=(0.82, 1.15, 1.35))
+    for dx, dy, tilt in ((0.225, -0.042, 0.03), (0.245, 0.0, -0.02), (0.225, 0.042, 0.03), (0.270, 0.0, 0.01)):
+        add_rod(bm_a, (dx - tilt, dy, -0.44), (dx + tilt, dy, -0.21), 0.017, 0.016, segs=10)
+    add_torus(bm_a, major_r=0.036, minor_r=0.010, major_segs=18, minor_segs=8, matrix=Matrix.Translation((0.248, 0.0, -0.325)) @ Euler((0, math.pi / 2.0, 0), "XYZ").to_matrix().to_4x4())
     add_mesh_obj("F0_A_Subunit_Channel", bm_a, mat_asub, smooth=True)
 
-    # 3. Central_Gamma_Stalk (asymmetric spinning central axle rising from c-ring into F1 head!)
+    # 3. Central_Gamma_Stalk — sleek twisted double-helix coiled-coil spindle rising from c-ring into F1 crown
     bm_g = bmesh.new()
-    add_smooth_chain(bm_g, [(0.0, 0.0, -0.20), (0.03, 0.02, -0.04), (-0.02, 0.03, 0.12), (0.0, 0.0, 0.30)], [0.068, 0.046, 0.044, 0.038], segs=12)
+    for phase in (0.0, math.pi):
+        g_pts, g_rads = [], []
+        for k in range(13):
+            u = k / 12.0
+            ang = phase + u * math.pi * 2.2
+            rad_off = 0.016 + 0.010 * math.sin(u * math.pi)
+            g_pts.append((rad_off * math.cos(ang), rad_off * math.sin(ang), -0.20 + u * 0.44))
+            g_rads.append(0.014 - 0.003 * u)
+        add_sleek_sweep(bm_g, g_pts, g_rads, segs=10, cap=True)
+    add_torus(bm_g, major_r=0.058, minor_r=0.012, major_segs=20, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.195)))
     add_mesh_obj("Central_Gamma_Stalk", bm_g, mat_gamma, smooth=True)
 
-    # 4. Peripheral_Stator_Arm (arcs from F0 a-subunit up outside the F1 head to the OSCP cap!)
+    # 4. Peripheral_Stator_Arm — delicate curved twin-strand b-stalk sweeping from a-subunit up to OSCP crown
     bm_st = bmesh.new()
-    st_pts = [
-        (0.26, 0.0, -0.22),
-        (0.35, 0.0, -0.02),
-        (0.37, 0.0, 0.22),
-        (0.30, 0.0, 0.42),
-        (0.10, 0.0, 0.49),
-    ]
-    add_smooth_chain(bm_st, st_pts, [0.036, 0.032, 0.032, 0.034, 0.038], segs=10)
+    for dy_s in (-0.013, 0.013):
+        st_pts = [
+            (0.248, dy_s, -0.21),
+            (0.325, dy_s, -0.02),
+            (0.335, dy_s, 0.24),
+            (0.255, dy_s * 0.8, 0.46),
+            (0.075, dy_s * 0.5, 0.52),
+        ]
+        add_sleek_sweep(bm_st, st_pts, [0.013, 0.012, 0.012, 0.011, 0.010], segs=10, cap=True, smooth_steps=3)
     add_mesh_obj("Peripheral_Stator_Arm", bm_st, mat_stator, smooth=True)
 
-    # 5. F1 Catalytic Crown: alternating 3 Alpha (F1_Alpha_1..3) and 3 Beta (F1_Beta_1..3) subunits!
-    crown_r = 0.185
-    for k in range(6):
-        a = k * (2.0 * math.pi / 6.0)
-        is_alpha = (k % 2 == 0)
-        idx = (k // 2) + 1
-        name = f"F1_Alpha_{idx}" if is_alpha else f"F1_Beta_{idx}"
+    # 5. F1 Catalytic Head — 6 sleek, smoothly lofted tapered teardrop domains (zero stacked-cone seams!)
+    for idx in range(6):
+        is_alpha = (idx % 2 == 0)
+        num = (idx // 2) + 1
+        name = f"F1_Alpha_{num}" if is_alpha else f"F1_Beta_{num}"
         mat_s = mat_alpha if is_alpha else mat_beta
         bm_s = bmesh.new()
-        cx, cy = crown_r * math.cos(a), crown_r * math.sin(a)
-        add_smooth_chain(bm_s, [(cx * 0.88, cy * 0.88, 0.14), (cx * 1.08, cy * 1.08, 0.28), (cx * 0.82, cy * 0.82, 0.42)], [0.072, 0.098, 0.072], segs=12)
+        ang = idx * (2.0 * math.pi / 6.0)
+        ca, sa = math.cos(ang), math.sin(ang)
+        lobe_pts = []
+        lobe_rads = []
+        for k in range(11):
+            u = k / 10.0
+            z = 0.07 + u * 0.39
+            r_rad = 0.115 + 0.048 * math.sin(u * math.pi)
+            lobe_pts.append((r_rad * ca, r_rad * sa, z))
+            lobe_rads.append(0.020 + 0.036 * (math.sin(u * math.pi) ** 0.78))
+        add_sleek_sweep(bm_s, lobe_pts, lobe_rads, segs=14, cap=True, oval_ratio=0.78)
         add_mesh_obj(name, bm_s, mat_s, smooth=True)
 
-    # 6. OSCP_Crown_Cap locking the peripheral stator onto the top of the F1 head
+    # 6. OSCP_Crown_Cap — refined sculpted crown cap atop F1 head
     bm_o = bmesh.new()
-    add_uv_sphere(bm_o, radius=0.095, center=(0.0, 0.0, 0.49), segs=16, rings=10, scale=(1.25, 1.25, 0.65))
+    add_uv_sphere(bm_o, radius=0.078, center=(0.0, 0.0, 0.495), segs=18, rings=10, scale=(1.05, 1.05, 0.44))
+    add_torus(bm_o, major_r=0.088, minor_r=0.011, major_segs=24, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, 0.485)))
     add_mesh_obj("OSCP_Crown_Cap", bm_o, mat_oscp, smooth=True)
     export_glb("atp_synthase.glb")
 
 
 # ---------------------------------------------------------------------------
-# 23. Human Octagonal Nuclear Pore Complex (NPC) (v3 Trio)
-#     Local Y axis = pore transport axis (+Y Cytoplasmic Filaments, -Y Nuclear Basket)
+# 23. Octagonal Nuclear Pore Complex (NPC — 8-Fold Architectural Scaffold, v3)
+#     Local Y (glTF) = Z (Blender) pore axis: +Y = Cytoplasmic face, -Y = Nuclear basket
 #     Child meshes: NPC_Cytoplasmic_Ring, NPC_Inner_Scaffold_Ring, NPC_Nuclear_Ring,
 #                   NPC_Cytoplasmic_Filaments, NPC_FG_Channel_Mesh, NPC_Nuclear_Basket
 # ---------------------------------------------------------------------------
 def build_nuclear_pore_complex():
     reset_scene()
-    mat_cyto = make_mat("NPCCytoRing", "#c4b5fd", roughness=0.28, metallic=0.12, emission="#7c3aed", emission_strength=0.34)
-    mat_inner = make_mat("NPCInnerScaffold", "#818cf8", roughness=0.30, metallic=0.14, emission="#4338ca", emission_strength=0.34)
-    mat_nuc = make_mat("NPCNuclearRing", "#a78bfa", roughness=0.30, metallic=0.12, emission="#6d28d9", emission_strength=0.34)
-    mat_fil = make_mat("NPCCytoFilaments", "#5eead4", roughness=0.24, metallic=0.10, emission="#14b8a6", emission_strength=0.52)
-    mat_fg = make_mat("NPCFGMesh", "#67e8f9", roughness=0.20, metallic=0.05, emission="#06b6d4", emission_strength=0.45, alpha=0.36)
-    mat_bask = make_mat("NPCNuclearBasket", "#f472b6", roughness=0.28, metallic=0.12, emission="#db2777", emission_strength=0.42)
+    mat_cyto = make_mat("NPCCytoRingMat", "#a78bfa", roughness=0.28, metallic=0.14, emission="#6d28d9", emission_strength=0.30)
+    mat_inner = make_mat("NPCInnerRingMat", "#818cf8", roughness=0.28, metallic=0.16, emission="#4338ca", emission_strength=0.32)
+    mat_nuc = make_mat("NPCNucRingMat", "#c084fc", roughness=0.28, metallic=0.14, emission="#7e22ce", emission_strength=0.28)
+    mat_fil = make_mat("NPCFilamentMat", "#2dd4bf", roughness=0.24, metallic=0.14, emission="#0f766e", emission_strength=0.44)
+    mat_fg = make_mat("NPCFGMeshMat", "#67e8f9", roughness=0.20, metallic=0.08, emission="#06b6d4", emission_strength=0.38, alpha=0.30)
+    mat_bask = make_mat("NPCBasketMat", "#f472b6", roughness=0.26, metallic=0.14, emission="#be185d", emission_strength=0.38)
 
-    r_outer = 0.42
-    r_inner = 0.28
+    r_outer = 0.415
+    r_sub = 0.355
+    r_inner = 0.255
 
-    # 1. NPC_Cytoplasmic_Ring (8-fold symmetric outer ring at Blender Z = +0.11 -> glTF +Y)
+    # 1. NPC_Cytoplasmic_Ring (Z = +0.15) — delicate twin concentric rings + 8 Y-complex radial forks
     bm_cr = bmesh.new()
-    add_torus(bm_cr, major_r=r_outer, minor_r=0.048, major_segs=32, minor_segs=8, matrix=Matrix.Translation((0, 0, 0.11)))
-    for k in range(8):
-        a = k * (2.0 * math.pi / 8.0)
-        add_icosphere(bm_cr, radius=0.072, center=(r_outer * math.cos(a), r_outer * math.sin(a), 0.12), subdivisions=2)
-    add_mesh_obj("NPC_Cytoplasmic_Ring", bm_cr, mat_cyto, smooth=True)
-
-    # 2. NPC_Inner_Scaffold_Ring (8-fold symmetric transmembrane transport core at Z = 0.0)
-    bm_ir = bmesh.new()
-    add_torus(bm_ir, major_r=r_inner, minor_r=0.056, major_segs=32, minor_segs=10)
+    add_torus(bm_cr, major_r=r_outer, minor_r=0.017, major_segs=40, minor_segs=10, matrix=Matrix.Translation((0, 0, 0.15)))
+    add_torus(bm_cr, major_r=r_sub, minor_r=0.011, major_segs=36, minor_segs=8, matrix=Matrix.Translation((0, 0, 0.15)))
     for k in range(8):
         a = k * (2.0 * math.pi / 8.0)
         ca, sa = math.cos(a), math.sin(a)
-        add_smooth_chain(bm_ir, [(r_inner * ca, r_inner * sa, 0.0), (r_outer * ca, r_outer * sa, 0.0)], [0.050, 0.046], segs=10)
-        add_smooth_chain(bm_ir, [(r_outer * ca, r_outer * sa, -0.11), (r_outer * ca, r_outer * sa, 0.11)], [0.042, 0.042], segs=10)
-    add_mesh_obj("NPC_Inner_Scaffold_Ring", bm_ir, mat_inner, smooth=True)
+        add_icosphere(bm_cr, radius=0.023, center=(r_outer * ca, r_outer * sa, 0.15), subdivisions=2)
+        a_l, a_r = a - 0.14, a + 0.14
+        add_rod(bm_cr, (r_outer * ca, r_outer * sa, 0.15), (r_sub * math.cos(a_l), r_sub * math.sin(a_l), 0.15), 0.009, 0.009, segs=8)
+        add_rod(bm_cr, (r_outer * ca, r_outer * sa, 0.15), (r_sub * math.cos(a_r), r_sub * math.sin(a_r), 0.15), 0.009, 0.009, segs=8)
+    add_mesh_obj("NPC_Cytoplasmic_Ring", bm_cr, mat_cyto, smooth=True)
 
-    # 3. NPC_Nuclear_Ring (8-fold symmetric inner ring at Blender Z = -0.11 -> glTF -Y)
-    bm_nr = bmesh.new()
-    add_torus(bm_nr, major_r=r_outer, minor_r=0.046, major_segs=32, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.11)))
+    # 2. NPC_Inner_Scaffold_Ring (Z = 0.0) — intricate open-lattice 8-spoke inner transport scaffold
+    bm_ir = bmesh.new()
+    add_torus(bm_ir, major_r=r_inner, minor_r=0.015, major_segs=36, minor_segs=10, matrix=Matrix.Translation((0, 0, 0.0)))
+    add_torus(bm_ir, major_r=r_outer - 0.02, minor_r=0.012, major_segs=36, minor_segs=8, matrix=Matrix.Translation((0, 0, 0.0)))
     for k in range(8):
         a = k * (2.0 * math.pi / 8.0)
-        add_icosphere(bm_nr, radius=0.068, center=(r_outer * math.cos(a), r_outer * math.sin(a), -0.12), subdivisions=2)
+        ca, sa = math.cos(a), math.sin(a)
+        add_rod(bm_ir, ((r_outer - 0.01) * ca, (r_outer - 0.01) * sa, -0.15), ((r_outer - 0.01) * ca, (r_outer - 0.01) * sa, 0.15), 0.012, 0.012, segs=8)
+        add_rod(bm_ir, ((r_outer - 0.02) * ca, (r_outer - 0.02) * sa, 0.0), (r_inner * ca, r_inner * sa, 0.0), 0.011, 0.011, segs=8)
+        add_rod(bm_ir, (r_sub * ca, r_sub * sa, 0.14), (r_inner * ca, r_inner * sa, 0.0), 0.008, 0.008, segs=6)
+        add_rod(bm_ir, (r_sub * ca, r_sub * sa, -0.14), (r_inner * ca, r_inner * sa, 0.0), 0.008, 0.008, segs=6)
+        add_icosphere(bm_ir, radius=0.020, center=(r_inner * ca, r_inner * sa, 0.0), subdivisions=2)
+    add_mesh_obj("NPC_Inner_Scaffold_Ring", bm_ir, mat_inner, smooth=True)
+
+    # 3. NPC_Nuclear_Ring (Z = -0.15) — delicate twin concentric nuclear rings + 8 Y-complex nodes
+    bm_nr = bmesh.new()
+    add_torus(bm_nr, major_r=r_outer, minor_r=0.017, major_segs=40, minor_segs=10, matrix=Matrix.Translation((0, 0, -0.15)))
+    add_torus(bm_nr, major_r=r_sub, minor_r=0.011, major_segs=36, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.15)))
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        ca, sa = math.cos(a), math.sin(a)
+        add_icosphere(bm_nr, radius=0.023, center=(r_outer * ca, r_outer * sa, -0.15), subdivisions=2)
+        a_l, a_r = a - 0.14, a + 0.14
+        add_rod(bm_nr, (r_outer * ca, r_outer * sa, -0.15), (r_sub * math.cos(a_l), r_sub * math.sin(a_l), -0.15), 0.009, 0.009, segs=8)
+        add_rod(bm_nr, (r_outer * ca, r_outer * sa, -0.15), (r_sub * math.cos(a_r), r_sub * math.sin(a_r), -0.15), 0.009, 0.009, segs=8)
     add_mesh_obj("NPC_Nuclear_Ring", bm_nr, mat_nuc, smooth=True)
 
-    # 4. NPC_Cytoplasmic_Filaments (8 curved cargo-catching filaments radiating upward into +Y cytosol)
+    # 4. NPC_Cytoplasmic_Filaments — 8 ultra-delicate gracefully arched tapered filaments catching incoming cargo
     bm_cf = bmesh.new()
     for k in range(8):
         a = k * (2.0 * math.pi / 8.0)
         ca, sa = math.cos(a), math.sin(a)
+        ta, tb = -sa, ca
         pts = [
-            (r_outer * ca, r_outer * sa, 0.14),
-            ((r_outer + 0.05) * ca, (r_outer + 0.05) * sa, 0.28),
-            ((r_outer - 0.04) * ca, (r_outer - 0.04) * sa, 0.43),
+            (r_outer * ca, r_outer * sa, 0.16),
+            ((r_outer + 0.055) * ca + 0.025 * ta, (r_outer + 0.055) * sa + 0.025 * tb, 0.28),
+            ((r_outer + 0.025) * ca + 0.045 * ta, (r_outer + 0.025) * sa + 0.045 * tb, 0.39),
+            ((r_outer - 0.075) * ca + 0.020 * ta, (r_outer - 0.075) * sa + 0.020 * tb, 0.46),
         ]
-        add_smooth_chain(bm_cf, pts, [0.024, 0.018, 0.014], segs=8)
+        add_sleek_sweep(bm_cf, pts, [0.012, 0.0095, 0.007, 0.0045], segs=8, cap=True, smooth_steps=3)
     add_mesh_obj("NPC_Cytoplasmic_Filaments", bm_cf, mat_fil, smooth=True)
 
-    # 5. NPC_FG_Channel_Mesh (translucent central FG-repeat selective hydrogel sieve)
+    # 5. NPC_FG_Channel_Mesh — fine translucent hydrogel sieve web inside central transport channel
     bm_fg = bmesh.new()
-    for k in range(4):
+    for k in range(8):
         a = k * (math.pi / 4.0)
         ca, sa = math.cos(a), math.sin(a)
-        add_smooth_chain(bm_fg, [(-0.22 * ca, -0.22 * sa, 0.02), (0.0, 0.0, -0.02), (0.22 * ca, 0.22 * sa, 0.02)], [0.014, 0.018, 0.014], segs=6)
-    add_uv_sphere(bm_fg, radius=0.21, center=(0, 0, 0), segs=18, rings=10, scale=(1.0, 1.0, 0.22))
+        pts = [
+            (0.24 * ca, 0.24 * sa, 0.018),
+            (0.11 * ca - 0.03 * sa, 0.11 * sa + 0.03 * ca, -0.012),
+            (0.0, 0.0, 0.005),
+        ]
+        add_sleek_sweep(bm_fg, pts, [0.007, 0.006, 0.006], segs=6, cap=True, smooth_steps=2)
+    add_uv_sphere(bm_fg, radius=0.22, center=(0, 0, 0), segs=22, rings=10, scale=(1.0, 1.0, 0.10))
     add_mesh_obj("NPC_FG_Channel_Mesh", bm_fg, mat_fg, smooth=True)
 
-    # 6. NPC_Nuclear_Basket (8 struts converging downward from nuclear ring onto distal terminal ring at Z = -0.50)
+    # 6. NPC_Nuclear_Basket — 8 razor-slender curved struts converging cleanly onto a sleek distal terminal ring
     bm_bk = bmesh.new()
-    r_distal = 0.21
+    r_distal = 0.205
     for k in range(8):
         a = k * (2.0 * math.pi / 8.0)
         ca, sa = math.cos(a), math.sin(a)
         pts = [
-            (r_outer * ca, r_outer * sa, -0.14),
-            (0.32 * ca, 0.32 * sa, -0.32),
+            (r_outer * ca, r_outer * sa, -0.16),
+            (0.325 * ca, 0.325 * sa, -0.33),
             (r_distal * ca, r_distal * sa, -0.50),
         ]
-        add_smooth_chain(bm_bk, pts, [0.022, 0.018, 0.018], segs=8)
-    add_torus(bm_bk, major_r=r_distal, minor_r=0.028, major_segs=24, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.50)))
+        add_sleek_sweep(bm_bk, pts, [0.011, 0.0095, 0.0095], segs=8, cap=True, smooth_steps=3)
+        add_icosphere(bm_bk, radius=0.016, center=(r_distal * ca, r_distal * sa, -0.50), subdivisions=1)
+    add_torus(bm_bk, major_r=r_distal, minor_r=0.013, major_segs=32, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.50)))
     add_mesh_obj("NPC_Nuclear_Basket", bm_bk, mat_bask, smooth=True)
     export_glb("nuclear_pore_complex.glb")
-
 
 def main():
     for old in ("nucleus_lower.glb", "nucleus_lid.glb", "mitochondrion.glb", "virus_particle.glb", "virus_capsid.glb"):
