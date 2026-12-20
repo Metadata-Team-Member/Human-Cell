@@ -135,13 +135,14 @@ export const ORGANELLES = [
     functions: [
       "Refines sugar and phosphate address tags on proteins arriving from the Rough ER.",
       "Sorts cargo into vesicles headed for the plasma membrane, lysosomes, or secretion.",
+      "Loads those vesicles onto Kinesin-1, which walks them outward to the microtubule plus end and the cell surface.",
       "Synthesises complex glycolipids and extracellular polysaccharides.",
       "Continuously replenishes plasma membrane lipids and surface receptors."
     ],
     focus: { pos: [4.2, 1.65, 4.1], target: [2.25, -0.45, 2.05] },
     npcPos: [2.25, 0.40, 2.05],
     npcRadius: 3.6,
-    npcStatus: "Sorting proteins from cis → trans face & budding secretory vesicles",
+    npcStatus: "Trans face budding vesicles — Kinesin-1 carries them outward (+ end)",
     npcActionLabel: "Inspect Golgi"
   },
   {
@@ -226,14 +227,14 @@ export const ORGANELLES = [
       "Two barrel-shaped centrioles at right angles — each built from nine microtubule triplets — embedded in pericentriolar material anchoring hollow 25 nm microtubule tracks.",
     functions: [
       "Grows and anchors the microtubule network that gives the cell shape and internal polarity.",
-      "Provides directional highways for motor proteins (dynein inward, kinesin outward).",
+      "Provides directional highways for motor proteins (dynein walks inward to the minus end, Kinesin-1 walks outward to the plus end).",
       "Forms the mitotic spindle that pulls duplicated chromosomes apart during cell division.",
       "Inadvertently serves as an express track that viruses like Adenovirus ride to the nucleus."
     ],
     focus: { pos: [3.6, 1.7, -1.8], target: [1.95, -0.20, -0.55] },
     npcPos: [1.95, 0.58, -0.55],
     npcRadius: 3.4,
-    npcStatus: "Anchoring microtubule highways — dynein motors haul cargo inward",
+    npcStatus: "Microtubule highways — dynein inward (− end), Kinesin-1 outward (+ end)",
     npcActionLabel: "Inspect Centrosome"
   }
 ];

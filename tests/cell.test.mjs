@@ -12,7 +12,7 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "../src/timelines.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit, pickClosestToView } from "../src/controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit, pickClosestToView, kinesinHandPose, kinesinTrackProgress, iggDefenceState } from "../src/controlsMath.js";
 import { MITO_LABELS } from "../src/cellMachinery.js";
 
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -182,9 +182,50 @@ test("v4 molecular models are loaded with a settled fallback and cache key", () 
     assert.match(mainSrc, new RegExp(`"${name}"`));
   }
   assert.match(mainSrc, /Promise\.allSettled/);
-  assert.match(indexHtml, /styles\.css\?v=5/);
-  assert.match(indexHtml, /app\.js\?v=5/);
-  assert.match(mainSrc, /glb\?v=4/);
+  assert.match(indexHtml, /styles\.css\?v=6/);
+  assert.match(indexHtml, /app\.js\?v=6/);
+  assert.match(mainSrc, /glb\?v=6/);
+});
+
+test("v6 enzymes, kinesin, and IgG are loaded and their state machines behave", () => {
+  for (const name of ["rna_polymerase_ii", "topoisomerase_ii", "kinesin_motor", "antibody_igg"]) {
+    assert.match(mainSrc, new RegExp(`"${name}"`));
+  }
+  assert.match(mainSrc, /createKinesinHighway/);
+  assert.match(mainSrc, /createAntibodyPatrol/);
+  assert.match(indexHtml, /id="btn-igg"/);
+  assert.match(indexHtml, /✚ IgG: Off/);
+
+  const leadRight = kinesinHandPose(0.25);
+  const leadLeft = kinesinHandPose(0.75);
+  assert.equal(leadRight.leading, "right");
+  assert.equal(leadLeft.leading, "left");
+  assert.ok(leadRight.headLeftX < 0 && leadRight.headRightX > 0);
+  assert.ok(leadLeft.headLeftX > 0 && leadLeft.headRightX < 0);
+  assert.notEqual(leadRight.neckLeft, leadLeft.neckLeft);
+
+  const early = kinesinTrackProgress(0.2, 0, 0.12);
+  const late = kinesinTrackProgress(0.9 / 0.12, 0, 0.12);
+  assert.equal(early.released, false);
+  assert.equal(late.released, true);
+  assert.ok(late.progress > early.progress);
+  assert.ok(late.progress < 1);
+
+  assert.equal(iggDefenceState({ deployed: false }).mode, "off");
+  assert.equal(iggDefenceState({ deployed: false, attackStage: 0 }).blocked, false);
+  const seeking = iggDefenceState({ deployed: true, distance: 2.4, attackStage: 0 });
+  assert.equal(seeking.mode, "seeking");
+  assert.equal(seeking.blocked, true);
+  const neutral = iggDefenceState({ deployed: true, distance: 0.2, attackStage: 0 });
+  assert.equal(neutral.mode, "neutralised");
+  assert.equal(neutral.blocked, true);
+  assert.match(neutral.label, /Spike Blocked/);
+  const inside = iggDefenceState({ deployed: true, distance: 0.1, attackStage: 3 });
+  assert.equal(inside.mode, "too-late");
+  assert.equal(inside.blocked, false);
+  const parked = iggDefenceState({ deployed: true, distance: 0.1, attackStage: null });
+  assert.equal(parked.mode, "neutralised");
+  assert.equal(parked.blocked, false);
 });
 
 test("Procedural DNA, mRNA, and enzyme rings stay sleek", () => {
