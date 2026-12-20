@@ -98,3 +98,43 @@ export function isInteractInFront(cameraPos, lookDir, point, minFacing = 0.2) {
 export function interactSearchLimit(tight) {
   return tight ? 2.4 : 14;
 }
+
+/**
+ * How far a point sits off the view axis, and a score that prefers
+ * targets near screen centre over merely nearby side organelles.
+ */
+export function viewAlignment(cameraPos, lookDir, point) {
+  const dx = point[0] - cameraPos[0];
+  const dy = point[1] - cameraPos[1];
+  const dz = point[2] - cameraPos[2];
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return { dist: 0, facing: 1, lateral: 0, score: 0 };
+  const facing = (dx * lookDir[0] + dy * lookDir[1] + dz * lookDir[2]) / dist;
+  const along = facing * dist;
+  const lateral = Math.sqrt(Math.max(0, dist * dist - along * along));
+  return { dist, facing, lateral, score: lateral * 3.2 + dist * 0.08 };
+}
+
+/**
+ * Choose the in-view candidate closest to the centre of the screen.
+ * A centred ribosome beats a closer organelle sitting off to the side.
+ */
+export function pickClosestToView(cameraPos, lookDir, candidates, options = {}) {
+  const minFacing = options.minFacing ?? 0.35;
+  const maxDistance = options.maxDistance ?? 14;
+  const maxLateral = options.maxLateral ?? 1.05;
+  let best = null;
+  let bestScore = Infinity;
+  for (const candidate of candidates) {
+    const reach = Math.min(candidate.radius ?? maxDistance, maxDistance);
+    const align = viewAlignment(cameraPos, lookDir, candidate.pos);
+    if (align.dist > reach) continue;
+    if (align.facing < minFacing) continue;
+    if (align.lateral > maxLateral) continue;
+    if (align.score < bestScore) {
+      bestScore = align.score;
+      best = candidate.id;
+    }
+  }
+  return best;
+}

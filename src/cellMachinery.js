@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { spriteScaleFactor } from "./controlsMath.js";
 
+export const MITO_LABELS = {
+  synthase: [0.28, 1.05, 0.02],
+  mtdna: [-0.48, 0.16, 0.46]
+};
+
 export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
   const font = "600 28px system-ui, -apple-system, sans-serif";
   const probe = document.createElement("canvas").getContext("2d");
@@ -244,8 +249,8 @@ export function createMitochondriaMachinery(heroPos) {
   // Proximity 3D labels over the hero mitochondrion
   const lblSynth = make3DLabel("F0/F1 ATP Synthase (Cristae)", "#fde047", 1.55);
   const lblMtDna = make3DLabel("Circular mtDNA & H⁺ Gradient", "#5eead4", 1.48);
-  lblSynth.position.set(0.05, 0.72, 0.0);
-  lblMtDna.position.set(-0.35, 0.42, 0.35);
+  lblSynth.position.set(...MITO_LABELS.synthase);
+  lblMtDna.position.set(...MITO_LABELS.mtdna);
   group.add(lblSynth, lblMtDna);
 
   let spinPhase = 0;
@@ -387,9 +392,11 @@ export function createNuclearMachinery() {
   const baseRadius = 0.14;
   const turns = 2.3;
 
-  const beadGeo = new THREE.SphereGeometry(0.044, 10, 8);
-  const rungGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 8);
+  const beadGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  const rungGeo = new THREE.CylinderGeometry(0.009, 0.009, 1, 8);
   rungGeo.rotateZ(Math.PI / 2);
+  const linkGeo = new THREE.CylinderGeometry(0.010, 0.010, 1, 8);
+  linkGeo.rotateZ(Math.PI / 2);
 
   const matOrigA = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.3 });
   const matOrigB = new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.45, roughness: 0.3 });
@@ -417,9 +424,25 @@ export function createNuclearMachinery() {
     items.push({ i, beadA, beadB, newBeadA, newBeadB, rungA, rungB, newRungA, newRungB });
   }
 
+  const linksA = [];
+  const linksB = [];
+  const newLinksA = [];
+  const newLinksB = [];
+  for (let i = 0; i < numPairs - 1; i++) {
+    const linkA = new THREE.Mesh(linkGeo, matOrigA);
+    const linkB = new THREE.Mesh(linkGeo, matOrigB);
+    const newLinkA = new THREE.Mesh(linkGeo, matNewA);
+    const newLinkB = new THREE.Mesh(linkGeo, matNewB);
+    group.add(linkA, linkB, newLinkA, newLinkB);
+    linksA.push(linkA);
+    linksB.push(linkB);
+    newLinksA.push(newLinkA);
+    newLinksB.push(newLinkB);
+  }
+
   // Enzymes: Topoisomerase, Helicase, Primase, Leading/Lagging DNA Polymerases, DNA Ligase
   const topoisomerase = new THREE.Mesh(
-    new THREE.TorusGeometry(0.19, 0.045, 10, 16),
+    new THREE.TorusGeometry(0.19, 0.020, 10, 16),
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.26 })
   );
   topoisomerase.rotation.y = Math.PI / 2;
@@ -427,7 +450,7 @@ export function createNuclearMachinery() {
 
   const helicase = new THREE.Group();
   const helRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.21, 0.058, 10, 18),
+    new THREE.TorusGeometry(0.21, 0.022, 10, 18),
     new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.62, roughness: 0.24 })
   );
   helRing.rotation.y = Math.PI / 2;
@@ -447,15 +470,15 @@ export function createNuclearMachinery() {
   group.add(primerA, primerB);
 
   const polyLead = new THREE.Mesh(
-    new THREE.TorusGeometry(0.14, 0.055, 10, 16, Math.PI * 1.45),
+    new THREE.TorusGeometry(0.14, 0.022, 10, 16, Math.PI * 1.45),
     new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x0f766e, emissiveIntensity: 0.62, roughness: 0.26 })
   );
   const polyLag = new THREE.Mesh(
-    new THREE.TorusGeometry(0.14, 0.055, 10, 16, Math.PI * 1.45),
+    new THREE.TorusGeometry(0.14, 0.022, 10, 16, Math.PI * 1.45),
     new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xc2410c, emissiveIntensity: 0.62, roughness: 0.26 })
   );
   const ligase = new THREE.Mesh(
-    new THREE.TorusGeometry(0.12, 0.042, 10, 16),
+    new THREE.TorusGeometry(0.12, 0.018, 10, 16),
     new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xa21caf, emissiveIntensity: 0.68, roughness: 0.24 })
   );
   ligase.rotation.y = Math.PI / 2;
@@ -470,12 +493,20 @@ export function createNuclearMachinery() {
   group.add(rnaPol);
 
   const mrnaBeads = [];
-  const mrnaGeo = new THREE.SphereGeometry(0.036, 8, 6);
+  const mrnaGeo = new THREE.SphereGeometry(0.018, 8, 6);
+  const mrnaLinkGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
+  mrnaLinkGeo.rotateZ(Math.PI / 2);
   const mrnaMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.85 });
+  const mrnaLinks = [];
   for (let i = 0; i < 10; i++) {
     const b = new THREE.Mesh(mrnaGeo, mrnaMat);
     group.add(b);
     mrnaBeads.push(b);
+    if (i < 9) {
+      const link = new THREE.Mesh(mrnaLinkGeo, mrnaMat);
+      group.add(link);
+      mrnaLinks.push(link);
+    }
   }
 
   // Crisp 3D labels inside the nucleus (only visible when camera enters nucleus!)
@@ -498,7 +529,7 @@ export function createNuclearMachinery() {
   let atpStars = [];
   const viral = { active: false, mix: 0 };
   const viralBeads = [];
-  const viralBeadGeo = new THREE.SphereGeometry(0.03, 8, 6);
+  const viralBeadGeo = new THREE.SphereGeometry(0.016, 8, 6);
   const viralBeadMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.9 });
   for (let i = 0; i < 8; i++) {
     const b = new THREE.Mesh(viralBeadGeo, viralBeadMat);
@@ -649,6 +680,21 @@ export function createNuclearMachinery() {
       }
     }
 
+    for (let i = 0; i < linksA.length; i++) {
+      orientRung(linksA[i], items[i].beadA.position, items[i + 1].beadA.position, 1);
+      orientRung(linksB[i], items[i].beadB.position, items[i + 1].beadB.position, 1);
+      if (items[i].newBeadA.visible && items[i + 1].newBeadA.visible) {
+        orientRung(newLinksA[i], items[i].newBeadA.position, items[i + 1].newBeadA.position, 1);
+      } else {
+        newLinksA[i].visible = false;
+      }
+      if (items[i].newBeadB.visible && items[i + 1].newBeadB.visible) {
+        orientRung(newLinksB[i], items[i].newBeadB.position, items[i + 1].newBeadB.position, 1);
+      } else {
+        newLinksB[i].visible = false;
+      }
+    }
+
     const st = dnaState.stageIndex;
     topoisomerase.visible = forkU < 0.85;
     topoisomerase.position.set(Math.min(spanX * 0.48, forkX + 0.34), 0, 0);
@@ -696,6 +742,11 @@ export function createNuclearMachinery() {
       );
       mrnaBeads[i].scale.setScalar(Math.sin(u * Math.PI) * (viral.active ? 1.25 : 1.1));
       if (u > 0.62) exporting = true;
+    }
+    for (let i = 0; i < mrnaLinks.length; i++) {
+      const gap = mrnaBeads[i].position.distanceTo(mrnaBeads[i + 1].position);
+      if (gap > 0.35) mrnaLinks[i].visible = false;
+      else orientRung(mrnaLinks[i], mrnaBeads[i].position, mrnaBeads[i + 1].position, 1);
     }
     api.exportingMrna = exporting && (nuclearActivity > 0.2 || viral.active);
 
@@ -798,7 +849,7 @@ export function createTranslatingRibosome(template) {
     }
   }
   const codonBeads = [];
-  const beadGeo = new THREE.SphereGeometry(0.045, 8, 6);
+  const beadGeo = new THREE.SphereGeometry(0.020, 8, 6);
   const beadMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.85 });
   for (let i = 0; i < 5; i++) {
     const bead = new THREE.Mesh(beadGeo, beadMat);

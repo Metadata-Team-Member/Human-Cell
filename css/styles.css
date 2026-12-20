@@ -10,6 +10,7 @@
   --amber: #fbbf24;
   --coral: #fb7185;
   --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --npc-clearance: 104px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -139,6 +140,7 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 .npc-layer {
   position: absolute;
   inset: 0;
+  top: var(--npc-clearance);
   pointer-events: none;
   overflow: hidden;
   z-index: 10;
@@ -422,6 +424,7 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 }
 
 @media (max-width: 900px) {
+  :root { --npc-clearance: 176px; }
   .controls-bar { display: none; }
   .hud-zones { order: 3; width: 100%; justify-content: center; }
   .touch-controls {

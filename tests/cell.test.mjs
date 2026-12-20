@@ -12,10 +12,13 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "../src/timelines.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit } from "../src/controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit, pickClosestToView } from "../src/controlsMath.js";
+import { MITO_LABELS } from "../src/cellMachinery.js";
 
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const mainSrc = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+const machinerySrc = readFileSync(new URL("../src/cellMachinery.js", import.meta.url), "utf8");
+const stylesSrc = readFileSync(new URL("../css/styles.css", import.meta.url), "utf8");
 
 function zoneButtonText(zone) {
   const match = indexHtml.match(new RegExp(`data-zone="${zone}"[^>]*>([^<]+)</button>`));
@@ -179,7 +182,53 @@ test("v4 molecular models are loaded with a settled fallback and cache key", () 
     assert.match(mainSrc, new RegExp(`"${name}"`));
   }
   assert.match(mainSrc, /Promise\.allSettled/);
-  assert.match(indexHtml, /styles\.css\?v=4/);
-  assert.match(indexHtml, /app\.js\?v=4/);
+  assert.match(indexHtml, /styles\.css\?v=5/);
+  assert.match(indexHtml, /app\.js\?v=5/);
   assert.match(mainSrc, /glb\?v=4/);
+});
+
+test("Procedural DNA, mRNA, and enzyme rings stay sleek", () => {
+  assert.match(machinerySrc, /SphereGeometry\(0\.022, 10, 8\)/);
+  assert.match(machinerySrc, /CylinderGeometry\(0\.009, 0\.009, 1, 8\)/);
+  assert.match(machinerySrc, /CylinderGeometry\(0\.010, 0\.010, 1, 8\)/);
+  assert.match(machinerySrc, /SphereGeometry\(0\.018, 8, 6\)/);
+  assert.match(machinerySrc, /CylinderGeometry\(0\.008, 0\.008, 1, 6\)/);
+  assert.match(machinerySrc, /SphereGeometry\(0\.016, 8, 6\)/);
+  assert.match(machinerySrc, /SphereGeometry\(0\.020, 8, 6\)/);
+  assert.match(machinerySrc, /TorusGeometry\(0\.19, 0\.020, 10, 16\)/);
+  assert.match(machinerySrc, /TorusGeometry\(0\.21, 0\.022, 10, 18\)/);
+  assert.match(machinerySrc, /TorusGeometry\(0\.14, 0\.022, 10, 16, Math\.PI \* 1\.45\)/);
+  assert.match(machinerySrc, /TorusGeometry\(0\.12, 0\.018, 10, 16\)/);
+  assert.doesNotMatch(machinerySrc, /SphereGeometry\(0\.044/);
+  assert.doesNotMatch(machinerySrc, /SphereGeometry\(0\.036/);
+  assert.doesNotMatch(machinerySrc, /SphereGeometry\(0\.045/);
+  assert.doesNotMatch(machinerySrc, /TorusGeometry\(0\.21, 0\.058/);
+  const dy = Math.abs(MITO_LABELS.synthase[1] - MITO_LABELS.mtdna[1]);
+  const dx = Math.abs(MITO_LABELS.synthase[0] - MITO_LABELS.mtdna[0]);
+  assert.ok(dy >= 0.28);
+  assert.ok(dx >= 0.28);
+});
+
+test("Protein Synthesis [F] prefers the centred hero ribosome over a nearer side Golgi", () => {
+  const cam = [0.95, 0.55, 3.35];
+  const lookTarget = [0.25, -0.42, 2.05];
+  const look = lookTarget.map((value, i) => value - cam[i]);
+  const len = Math.hypot(...look);
+  look.forEach((_, i) => { look[i] /= len; });
+  const picked = pickClosestToView(cam, look, [
+    { id: "org:golgi", pos: [2.25, 0.4, 2.05], radius: 3.6 },
+    { id: "org:ribosomes", pos: [0.25, -0.5, 2.05], radius: 3.2 },
+    { id: "org:lysosomes", pos: [-1.45, 0.18, 3.15], radius: 3.2 }
+  ], { minFacing: 0.35, maxDistance: 14, maxLateral: 1.05 });
+  assert.equal(picked, "org:ribosomes");
+
+  const nearerSide = pickClosestToView([0, 0, 4], [0, 0, -1], [
+    { id: "org:golgi", pos: [1.15, 0.1, 2.6], radius: 6 },
+    { id: "org:ribosomes", pos: [0.05, -0.1, 1.2], radius: 6 }
+  ]);
+  assert.equal(nearerSide, "org:ribosomes");
+  assert.match(mainSrc, /registerPickable\("org:ribosomes", ribo\.group\)/);
+  assert.match(mainSrc, /pickClosestToView/);
+  assert.match(stylesSrc, /--npc-clearance:\s*104px/);
+  assert.match(stylesSrc, /--npc-clearance:\s*176px/);
 });
