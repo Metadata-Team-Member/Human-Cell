@@ -14,7 +14,7 @@ import {
 } from "./timelines.js";
 import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery, createTranslatingRibosome, createNuclearPores, watchLabels, updateLabelScales } from "./cellMachinery.js";
 import { createVirusSystem } from "./virusEngine.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit } from "./controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit, pickClosestToView } from "./controlsMath.js";
 
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -826,7 +826,11 @@ function updateNpcCallouts() {
   }
   for (const c of picked) {
     c.n.el.hidden = false;
-    c.n.el.style.transform = `translate(${c.px.toFixed(1)}px, ${c.py.toFixed(1)}px) translate(-50%, -100%)`;
+    const clearance = npcLayer ? npcLayer.offsetTop : 104;
+    const cardH = c.n.el.offsetHeight || 112;
+    let py = c.py - clearance;
+    if (py < cardH + 8) py = cardH + 8;
+    c.n.el.style.transform = `translate(${c.px.toFixed(1)}px, ${py.toFixed(1)}px) translate(-50%, -100%)`;
   }
 }
 
@@ -883,39 +887,47 @@ function promptForKey(key) {
 function currentInteractTarget() {
   const tight = Boolean((state.attackType && state.followVirus) || state.insideNucleusUI);
   const limit = interactSearchLimit(tight);
-  const minFacing = tight ? 0.45 : 0.12;
+  const minFacing = tight ? 0.55 : 0.35;
+  const maxLateral = tight ? 0.42 : 1.05;
   camera.getWorldDirection(lookDir);
   const cam = [camera.position.x, camera.position.y, camera.position.z];
   const look = [lookDir.x, lookDir.y, lookDir.z];
-  const inFront = (point) => isInteractInFront(cam, look, [point.x, point.y, point.z], minFacing);
+  const candidates = [];
 
-  if (pointerLocked) {
-    raycaster.setFromCamera(centerPointer, camera);
-    const hits = raycaster.intersectObjects(pickables, false);
-    for (const hit of hits) {
-      if (hit.distance > limit) break;
-      const key = hit.object.userData.pickKey;
-      if (!key) continue;
-      if (tight && state.insideNucleusUI && key === "org:nucleus") continue;
-      if (!inFront(hit.point)) continue;
-      return promptForKey(key);
-    }
-    if (tight) return null;
-  }
-
-  let best = null;
-  let bestD = Infinity;
   for (const n of npcNodes) {
-    if (!inFront(n.worldPos)) continue;
-    const d = camera.position.distanceTo(n.worldPos);
-    const reach = Math.min(n.radius, limit);
-    if (d < reach && d < bestD) {
-      best = n;
-      bestD = d;
-    }
+    candidates.push({
+      id: n.kind === "virus" ? `virus:${n.id}` : `org:${n.id}`,
+      pos: [n.worldPos.x, n.worldPos.y, n.worldPos.z],
+      radius: Math.min(n.radius, limit)
+    });
   }
-  if (!best) return null;
-  return promptForKey(best.kind === "virus" ? `virus:${best.id}` : `org:${best.id}`);
+  for (const ribo of ribosomeRigs) {
+    ribo.group.getWorldPosition(projV);
+    candidates.push({
+      id: "org:ribosomes",
+      pos: [projV.x, projV.y, projV.z],
+      radius: Math.min(3.2, limit)
+    });
+  }
+
+  raycaster.setFromCamera(centerPointer, camera);
+  const hits = raycaster.intersectObjects(pickables, false);
+  for (const hit of hits) {
+    if (hit.distance > limit) break;
+    const key = hit.object.userData.pickKey;
+    if (!key) continue;
+    if (tight && state.insideNucleusUI && key === "org:nucleus") continue;
+    if (!isInteractInFront(cam, look, [hit.point.x, hit.point.y, hit.point.z], minFacing)) continue;
+    candidates.push({
+      id: key,
+      pos: [hit.point.x, hit.point.y, hit.point.z],
+      radius: limit
+    });
+    break;
+  }
+
+  const id = pickClosestToView(cam, look, candidates, { minFacing, maxDistance: limit, maxLateral });
+  return id ? promptForKey(id) : null;
 }
 
 function updateInteractPrompt() {
