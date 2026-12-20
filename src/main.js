@@ -1227,7 +1227,7 @@ function animate() {
       }
       attackState = evaluateVirusAttack(state.attackType, state.attackTime);
     }
-    res = virusSystem.update(attackState, elapsed, motionScale, state.iggDeployed);
+    res = virusSystem.update(attackState, elapsed, motionScale, state.iggDeployed, Boolean(state.attackType && state.focusMode));
     if (res) {
       forceNucleusTransparent = res.forceNucleusTransparent;
       viralActive = res.viralHijack;
@@ -1357,7 +1357,7 @@ window.__CELL_APP__ = {
     state.attackTime = sec;
     state.attackPlaying = false;
     const ev = evaluateVirusAttack(type, sec);
-    const res = virusSystem.update(ev, 2.0);
+    const res = virusSystem.update(ev, 2.0, 1, state.iggDeployed, Boolean(state.focusMode));
     if (res) {
       const activeOffset = res.followOffset || followOffset;
       const dist = res.followDistance || activeOffset.length();

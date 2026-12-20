@@ -84,11 +84,11 @@ export function createVirusSystem(models, onRegisterPickable) {
     bactPeptido.position.y = 0.16;
     bactWall.add(bactSlab, bactPeptido);
   }
-  const bactLabel = make3DLabel("Prokaryotic Bacterium (E. coli) · No Nucleus · Circular DNA", "#86efac", 1.55);
-  bactLabel.position.set(0, -0.92, 0.35);
+  const bactLabel = make3DLabel("Prokaryotic Bacterium (E. coli) · No Nucleus · Circular DNA", "#86efac", 1.65);
+  bactLabel.position.set(0, -0.76, 0.45);
   bactWall.add(bactLabel);
   root.add(bactWall);
-  const phageFollowOffset = new THREE.Vector3(0.45, 0.62, 2.65);
+  const phageFollowOffset = new THREE.Vector3(0.18, 0.52, 3.65);
 
   // -------------------------------------------------------------------------
   // 2. Active Attack Actors (shown ONLY during a launched attack)
@@ -284,7 +284,7 @@ export function createVirusSystem(models, onRegisterPickable) {
   const focusPos = new THREE.Vector3(5.2, 0.2, 0);
   const tmpPos = new THREE.Vector3();
 
-  function update(attackState, elapsed, motionScale = 1, iggDeployed = false) {
+  function update(attackState, elapsed, motionScale = 1, iggDeployed = false, cleanFocus = false) {
     const spin = motionScale > 0 ? motionScale : 0;
     for (const [id, entry] of stageMeshes.entries()) {
       entry.mesh.rotation.y = elapsed * 0.55 * spin + (id.length * 0.5);
@@ -292,11 +292,13 @@ export function createVirusSystem(models, onRegisterPickable) {
     }
 
     if (!attackState) {
+      stageGroup.visible = true;
       attackGroup.visible = false;
       bactWall.visible = false;
       return null;
     }
 
+    stageGroup.visible = !cleanFocus;
     attackGroup.visible = true;
     hideAllActors();
 
@@ -539,40 +541,40 @@ export function createVirusSystem(models, onRegisterPickable) {
       const baseZ = 2.55;
       if (st === 0) {
         // Descend and lock 6 tail fibres onto top emerald peptidoglycan wall (y ≈ -0.03)
-        actorComplex.position.set(baseX, THREE.MathUtils.lerp(1.25, 0.26, u), baseZ);
+        actorComplex.position.set(baseX, THREE.MathUtils.lerp(1.25, 0.24, u), baseZ);
         actorComplex.scale.setScalar(bioScale);
-        focusPos.set(baseX, -0.18, baseZ);
-        setActionLabel("6 Tail Fibres Anchoring on Peptidoglycan Wall", "#fb7185", baseX, 1.12, baseZ);
+        focusPos.set(baseX, -0.06, baseZ);
+        setActionLabel("6 Tail Fibres Anchoring on Peptidoglycan Wall", "#fb7185", baseX, 1.06, baseZ);
       } else if (st === 1) {
         // Helical Tail Sheath contracts like a syringe!
         const compress = 1.0 - u * 0.34;
-        actorComplex.position.set(baseX, 0.26 - u * 0.14, baseZ);
+        actorComplex.position.set(baseX, 0.24 - u * 0.10, baseZ);
         actorComplex.scale.set(BIO_SCALE * (1 + u * 0.10), BIO_SCALE * compress, BIO_SCALE * (1 + u * 0.10));
-        focusPos.set(baseX, -0.25, baseZ);
-        setActionLabel("Tail Sheath Contracting Like a Syringe!", "#f97316", baseX, 1.02, baseZ);
+        focusPos.set(baseX, -0.08, baseZ);
+        setActionLabel("Tail Sheath Contracting Like a Syringe!", "#f97316", baseX, 0.98, baseZ);
       } else {
         // Pressurised viral DNA shoots straight down into the open cutaway bacterial cytoplasm!
-        actorComplex.position.set(baseX, 0.12, baseZ);
+        actorComplex.position.set(baseX, 0.14, baseZ);
         actorComplex.scale.set(BIO_SCALE * 1.08, BIO_SCALE * 0.66, BIO_SCALE * 1.08);
         for (let i = 0; i < 10; i++) {
           const p = streamParts[i];
-          const lu = Math.max(0, Math.min(1, u * 1.3 - i * 0.06));
+          const lu = Math.max(0, Math.min(1, u * 1.35 - i * 0.055));
           p.visible = lu > 0.02;
           if (p.visible) {
             p.position.set(
               baseX + Math.sin(lu * 10 + i) * 0.05 * lu,
-              THREE.MathUtils.lerp(0.06, -0.88, lu),
+              THREE.MathUtils.lerp(0.04, -0.92, lu),
               baseZ + Math.cos(lu * 10 + i) * 0.05 * lu
             );
           }
         }
-        focusPos.set(baseX, -0.34, baseZ);
-        setActionLabel("Viral DNA Injected Into Bacterial Cytoplasm", "#fde047", baseX, 0.96, baseZ);
+        focusPos.set(baseX, -0.08, baseZ);
+        setActionLabel("Viral DNA Injected Into Bacterial Cytoplasm", "#fde047", baseX, 0.94, baseZ);
       }
     }
 
     const followDistance = attackType === "complex_phage"
-      ? (st <= 0 ? THREE.MathUtils.lerp(4.0, 2.75, u) : 2.75)
+      ? (st <= 0 ? THREE.MathUtils.lerp(4.4, 3.7, u) : 3.7)
       : st <= 0
         ? THREE.MathUtils.lerp(4.6, 1.15, u)
         : attackType === "polyhedral" && st >= 4
