@@ -12,8 +12,8 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "./timelines.js";
-import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery, createTranslatingRibosome, createNuclearPores, watchLabels, updateLabelScales } from "./cellMachinery.js";
-import { createVirusSystem } from "./virusEngine.js";
+import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery, createTranslatingRibosome, createNuclearPores, watchLabels, updateLabelScales, createKinesinHighway } from "./cellMachinery.js";
+import { createVirusSystem, createAntibodyPatrol } from "./virusEngine.js";
 import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit, pickClosestToView } from "./controlsMath.js";
 
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -26,6 +26,7 @@ const loadingEl = document.getElementById("stage-loading");
 const zoneButtons = Array.from(document.querySelectorAll("[data-zone]"));
 const btnLabelMode = document.getElementById("btn-label-mode");
 const btnWholeCell = document.getElementById("btn-whole-cell");
+const btnIgg = document.getElementById("btn-igg");
 const btnDrawerToggle = document.getElementById("btn-drawer-toggle");
 const btnDrawerClose = document.getElementById("btn-drawer-close");
 const drawer = document.getElementById("inspector-drawer");
@@ -70,6 +71,7 @@ const state = {
   attackTime: 0,
   attackPlaying: !reducedMotion,
   followVirus: true,
+  iggDeployed: false,
 
   // Smooth autopilot flight
   flyActive: false,
@@ -288,7 +290,11 @@ let plasmaShell = null;
 let plasmaCutaway = null;
 let virusSystem = null;
 let poreSystem = null;
+let kinesinHighway = null;
+let antibodyPatrol = null;
 const ribosomeRigs = [];
+const iggTargets = VIRUSES.map((v) => new THREE.Vector3(v.stagePos[0], v.stagePos[1], v.stagePos[2]));
+const iggAttackTarget = new THREE.Vector3();
 
 // Load Blender 4.5.18 LTS GLB models, including the v4 molecular set.
 const loader = new GLTFLoader();
@@ -315,13 +321,17 @@ const modelNames = [
   "dynein_motor",
   "ribosome_translation",
   "atp_synthase",
-  "nuclear_pore_complex"
+  "nuclear_pore_complex",
+  "rna_polymerase_ii",
+  "topoisomerase_ii",
+  "kinesin_motor",
+  "antibody_igg"
 ];
 
 function loadModel(name) {
   return new Promise((resolve, reject) => {
     loader.load(
-      `./assets/models/${name}.glb?v=4`,
+      `./assets/models/${name}.glb?v=6`,
       (gltf) => resolve(gltf.scene),
       undefined,
       (err) => reject(err)
@@ -470,6 +480,10 @@ async function loadAllModels() {
 
   virusSystem = createVirusSystem(models, registerPickable);
   scene.add(virusSystem.root);
+  kinesinHighway = createKinesinHighway(models.kinesin_motor || null);
+  cellRoot.add(kinesinHighway.group);
+  antibodyPatrol = createAntibodyPatrol(models.antibody_igg || null);
+  scene.add(antibodyPatrol.group);
   if (plasmaShell) plasmaShell.visible = state.wholeCell;
   if (plasmaCutaway) plasmaCutaway.visible = !state.wholeCell;
   watchLabels(scene);
@@ -646,7 +660,8 @@ function renderDrawer() {
     });
   } else if (state.drawerTab === "viruses") {
     drawerBody.innerHTML = `
-      <p class="list-intro">Four major virus morphologies float outside the cell in the <strong>Virus Zone</strong>. Choose one to inspect or launch a follow-along attack.</p>
+      <p class="list-intro">Four major virus morphologies float outside the cell in the <strong>Virus Zone</strong>. Y-shaped IgG can patrol there and block receptor attachment.</p>
+      <button type="button" class="cta-btn" id="btn-igg-guide">${state.iggDeployed ? "✚ IgG: Neutralising — click to recall" : "✚ Immune Defence — Deploy IgG Antibodies"}</button>
       <div class="virus-cards">
         ${VIRUSES.map(
           (v) => `
@@ -665,6 +680,7 @@ function renderDrawer() {
     drawerBody.querySelectorAll("[data-v-inspect]").forEach((b) => b.addEventListener("click", () => selectVirus(b.dataset.vInspect, true, true)));
     drawerBody.querySelectorAll("[data-v-attack]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); startVirusAttack(b.dataset.vAttack); }));
     drawerBody.querySelectorAll("[data-v-phage]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); startVirusAttack("complex_phage"); }));
+    document.getElementById("btn-igg-guide")?.addEventListener("click", () => toggleIgg());
   } else {
     drawerBody.innerHTML = `
       <div class="insp-block">
@@ -1015,6 +1031,21 @@ btnWholeCell.addEventListener("click", () => {
   if (plasmaCutaway) plasmaCutaway.visible = !state.wholeCell;
 });
 
+function syncIggButton() {
+  if (!btnIgg) return;
+  btnIgg.setAttribute("aria-pressed", state.iggDeployed ? "true" : "false");
+  btnIgg.textContent = state.iggDeployed ? "✚ IgG: Neutralising" : "✚ IgG: Off";
+}
+
+function toggleIgg() {
+  releasePointerLock();
+  state.iggDeployed = !state.iggDeployed;
+  syncIggButton();
+  if (state.drawerOpen && state.drawerTab === "viruses") renderDrawer();
+}
+
+btnIgg?.addEventListener("click", () => toggleIgg());
+
 btnDrawerToggle.addEventListener("click", () => {
   releasePointerLock();
   state.drawerOpen ? closeDrawer() : openDrawer("organelles");
@@ -1158,18 +1189,26 @@ function animate() {
   let viralMix = 0;
   let ribosomeHijack = false;
   let viralPore = false;
+  let res = null;
   if (virusSystem) {
     let attackState = null;
     if (state.attackType) {
       const dur = VIRUS_ATTACK_TIMELINES[state.attackType].duration;
       if (state.attackPlaying && !scrubState.isScrubbing) {
-        state.attackTime = Math.min(dur, state.attackTime + dt);
+        const infects = state.attackType === "polyhedral" || state.attackType === "spherical";
+        const cap = VIRUS_ATTACK_TIMELINES[state.attackType].stages[0].end * 0.34;
+        const outside = evaluateVirusAttack(state.attackType, state.attackTime).stageIndex === 0;
+        if (state.iggDeployed && infects && outside) {
+          state.attackTime = Math.min(cap, state.attackTime + dt);
+        } else {
+          state.attackTime = Math.min(dur, state.attackTime + dt);
+        }
         if (state.attackTime >= dur) state.attackPlaying = false;
         syncTimelineUI();
       }
       attackState = evaluateVirusAttack(state.attackType, state.attackTime);
     }
-    const res = virusSystem.update(attackState, elapsed, motionScale);
+    res = virusSystem.update(attackState, elapsed, motionScale, state.iggDeployed);
     if (res) {
       forceNucleusTransparent = res.forceNucleusTransparent;
       viralActive = res.viralHijack;
@@ -1239,6 +1278,14 @@ function animate() {
     }
     poreSystem.setEnvelopeOpacity(envOpacity);
     poreSystem.update(elapsed, motionScale);
+  }
+
+  if (kinesinHighway) kinesinHighway.update(elapsed, motionScale);
+  if (antibodyPatrol) {
+    const targets = state.iggDeployed && res && res.focusPos
+      ? [iggAttackTarget.copy(res.focusPos), ...iggTargets]
+      : iggTargets;
+    antibodyPatrol.update(elapsed, dt, targets, state.iggDeployed, motionScale);
   }
 
   const animElapsed = motionScale ? elapsed : 0;

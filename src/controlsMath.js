@@ -138,3 +138,38 @@ export function pickClosestToView(cameraPos, lookDir, candidates, options = {}) 
   }
   return best;
 }
+
+/** One hand-over-hand step. phase is 0..1. */
+export function kinesinHandPose(phase) {
+  const p = ((Number(phase) % 1) + 1) % 1;
+  const swing = Math.sin(p * Math.PI * 2);
+  return {
+    progress: p,
+    headLeftX: -0.04 * swing,
+    headRightX: 0.04 * swing,
+    neckLeft: 0.32 * swing,
+    neckRight: -0.32 * swing,
+    leading: swing >= 0 ? "right" : "left"
+  };
+}
+
+/** Progress from the Golgi toward the plasma membrane (+ end). Cargo releases near the rim. */
+export function kinesinTrackProgress(elapsed, phase = 0, speed = 0.12) {
+  const progress = ((elapsed * speed + phase) % 1 + 1) % 1;
+  return { progress, released: progress >= 0.88 };
+}
+
+/**
+ * IgG patrol / neutralisation.
+ * Blocks receptor attachment only while the virus is still outside (stage 0).
+ */
+export function iggDefenceState({ deployed = false, distance = Infinity, attackStage = null } = {}) {
+  if (!deployed) return { mode: "off", blocked: false, label: "✚ IgG: Off" };
+  const outside = attackStage === null || attackStage === 0;
+  if (!outside) return { mode: "too-late", blocked: false, label: "✚ IgG cannot reach an internal virus" };
+  const close = Number.isFinite(distance) && distance <= 0.55;
+  if (close) {
+    return { mode: "neutralised", blocked: attackStage === 0, label: "✚ IgG Neutralised — Spike Blocked" };
+  }
+  return { mode: "seeking", blocked: attackStage === 0, label: "✚ IgG seeking spikes" };
+}

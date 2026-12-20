@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { spriteScaleFactor } from "./controlsMath.js";
+import { spriteScaleFactor, kinesinHandPose, kinesinTrackProgress } from "./controlsMath.js";
 
 export const MITO_LABELS = {
   synthase: [0.28, 1.05, 0.02],
@@ -522,6 +522,8 @@ export function createNuclearMachinery() {
   for (const s of Object.values(labels)) group.add(s);
 
   let helicaseRig = null;
+  let topoRig = null;
+  let rnapRig = null;
   let subunits = [];
   let pocketCenters = [];
   let polyRigLead = null;
@@ -540,8 +542,25 @@ export function createNuclearMachinery() {
   const viralLabel = make3DLabel("⬟ Host Helicase & Polymerase Hijacked — Replicating Viral Genome!", "#fde047", 1.55);
   group.add(viralLabel);
 
+  function mountNuclearEnzymes(models) {
+    if (models.topoisomerase_ii) {
+      topoRig = cloneRig(models.topoisomerase_ii);
+      topoRig.scale.setScalar(0.55);
+      group.add(topoRig);
+      topoisomerase.visible = false;
+    }
+    if (models.rna_polymerase_ii) {
+      rnapRig = cloneRig(models.rna_polymerase_ii);
+      rnapRig.scale.setScalar(0.38);
+      rnapRig.position.set(-0.22, -0.04, 0.06);
+      group.add(rnapRig);
+      rnaPol.visible = false;
+    }
+  }
+
   function mountMolecularModels(models) {
     if (!models) return;
+    mountNuclearEnzymes(models);
     if (models.dna_helicase_hexamer) {
       helicaseRig = cloneRig(models.dna_helicase_hexamer);
       helicaseRig.scale.setScalar(0.4);
@@ -591,6 +610,7 @@ export function createNuclearMachinery() {
   const vMid = new THREE.Vector3();
   const vDir = new THREE.Vector3();
   const xAxis = new THREE.Vector3(1, 0, 0);
+  const mrnaOrigin = new THREE.Vector3(0.12, -0.12, 0.18);
 
   function orientRung(mesh, pFrom, pTo, frac = 0.48) {
     vMid.lerpVectors(pFrom, pTo, frac * 0.5);
@@ -696,9 +716,26 @@ export function createNuclearMachinery() {
     }
 
     const st = dnaState.stageIndex;
-    topoisomerase.visible = forkU < 0.85;
-    topoisomerase.position.set(Math.min(spanX * 0.48, forkX + 0.34), 0, 0);
-    topoisomerase.rotation.x = -elapsed * 1.8;
+    const topoX = Math.min(spanX * 0.48, forkX + 0.28);
+    if (topoRig) {
+      topoisomerase.visible = false;
+      topoRig.visible = forkU < 0.92;
+      topoRig.position.set(topoX, 0, 0);
+      topoRig.rotation.set(0, 0, 0);
+      const open = 0.04 * Math.sin(elapsed * 2.4 * Math.max(motionScale, 0.3));
+      const gateL = topoRig.getObjectByName("Topo_ATPase_Gate_Left");
+      const gateR = topoRig.getObjectByName("Topo_ATPase_Gate_Right");
+      if (gateL) gateL.position.z = open;
+      if (gateR) gateR.position.z = -open;
+      const arch = topoRig.getObjectByName("Topo_DNA_Gate_Arch");
+      if (arch && arch.material && arch.material.emissiveIntensity !== undefined) {
+        arch.material.emissiveIntensity = 0.35 + 0.6 * (0.5 + 0.5 * Math.sin(elapsed * 3));
+      }
+    } else {
+      topoisomerase.visible = forkU < 0.85;
+      topoisomerase.position.set(topoX, 0, 0);
+      topoisomerase.rotation.x = -elapsed * 1.8;
+    }
 
     helicase.visible = !helicaseRig && st >= 1 && st <= 4 && forkU < 0.98;
     helicase.position.set(forkX, 0, 0);
@@ -731,14 +768,31 @@ export function createNuclearMachinery() {
     ligase.rotation.x = elapsed * 3.0;
 
     // RNA Polymerase II spooling mRNA toward nuclear pore
-    rnaPol.rotation.y = elapsed * motionScale * (0.8 + nuclearActivity);
+    if (rnapRig) {
+      rnaPol.visible = false;
+      const mg = rnapRig.getObjectByName("RNAP_Active_Site_Mg");
+      if (mg && mg.material && mg.material.emissiveIntensity !== undefined) {
+        mg.material.emissiveIntensity = 0.4 + 0.85 * (0.5 + 0.5 * Math.sin(elapsed * 7 * Math.max(motionScale, 0.3)));
+      }
+      const clamp = rnapRig.getObjectByName("RNAP_Clamp_Upper");
+      if (clamp) clamp.position.y = 0.016 * Math.sin(elapsed * 1.7 * Math.max(motionScale, 0.3));
+      const tail = rnapRig.getObjectByName("RNAP_CTD_Tail");
+      if (tail) {
+        tail.rotation.z = 0.16 * Math.sin(elapsed * 2.2);
+        tail.rotation.y = 0.1 * Math.sin(elapsed * 1.3);
+      }
+      mrnaOrigin.set(-0.22 - 0.073, -0.04 + 0.068, 0.06);
+    } else {
+      mrnaOrigin.set(0.12, -0.12, 0.18);
+      rnaPol.rotation.y = elapsed * motionScale * (0.8 + nuclearActivity);
+    }
     let exporting = false;
     for (let i = 0; i < mrnaBeads.length; i++) {
       const u = ((elapsed * 0.30 * motionScale * Math.max(viral.active ? 1 : nuclearActivity, 0.15)) + i * 0.085) % 1.0;
       mrnaBeads[i].position.set(
-        THREE.MathUtils.lerp(0.12, 0.02, u),
-        THREE.MathUtils.lerp(-0.12, -0.02, u) + Math.sin(u * 7 + i) * 0.035,
-        THREE.MathUtils.lerp(0.18, 1.42, u)
+        THREE.MathUtils.lerp(mrnaOrigin.x, 0.02, u),
+        THREE.MathUtils.lerp(mrnaOrigin.y, -0.02, u) + Math.sin(u * 7 + i) * 0.035,
+        THREE.MathUtils.lerp(mrnaOrigin.z, 1.42, u)
       );
       mrnaBeads[i].scale.setScalar(Math.sin(u * Math.PI) * (viral.active ? 1.25 : 1.1));
       if (u > 0.62) exporting = true;
@@ -752,13 +806,14 @@ export function createNuclearMachinery() {
 
     // Labels appear cleanly ONLY when user is inside/close to nucleus (nuclearActivity > 0.65)
     const insideAlpha = showLabels ? Math.max(0, Math.min(1, (nuclearActivity - 0.55) / 0.35)) : 0;
-    setLbl(labels.topo, insideAlpha * (st === 0 ? 0.95 : 0), topoisomerase.position.x, 0.55, 0.15);
+    const topoLabelX = topoRig ? topoRig.position.x : topoisomerase.position.x;
+    setLbl(labels.topo, insideAlpha * (st === 0 ? 0.95 : 0), topoLabelX, 0.55, 0.15);
     setLbl(labels.helicase, insideAlpha * (st === 1 || st === 2 ? 0.95 : 0), forkX, 0.52, 0.18);
     setLbl(labels.primase, insideAlpha * (st === 2 ? 0.95 : 0), forkX - 0.25, -0.58, 0.18);
     setLbl(labels.leading, insideAlpha * (st === 3 ? 0.95 : 0), leadX, 0.52, 0.08);
     setLbl(labels.lagging, insideAlpha * (st === 3 ? 0.95 : 0), lagX, -0.52, 0.08);
     setLbl(labels.ligase, insideAlpha * (st === 4 ? 0.95 : 0), ligX, -0.52, 0.08);
-    setLbl(labels.rnapol, insideAlpha * (viral.active ? 0 : 0.90), 0.2, -0.55, 0.45);
+    setLbl(labels.rnapol, insideAlpha * (viral.active ? 0 : 0.90), rnapRig ? -0.05 : 0.2, rnapRig ? 0.28 : -0.55, rnapRig ? 0.12 : 0.45);
 
     if (helicaseRig) {
       const showH = viral.active || (forkU > 0.04 && forkU < 0.995);
@@ -975,4 +1030,86 @@ export function createNuclearPores(template) {
   }
 
   return { group, setEnvelopeOpacity, setTraffic, update };
+}
+
+const _kinX = new THREE.Vector3();
+const _kinY = new THREE.Vector3();
+const _kinZ = new THREE.Vector3();
+const _kinUp = new THREE.Vector3(0, 1, 0);
+const _kinPos = new THREE.Vector3();
+const _kinTan = new THREE.Vector3();
+const _kinBasis = new THREE.Matrix4();
+
+export function createKinesinHighway(template) {
+  const group = new THREE.Group();
+  const start = new THREE.Vector3(2.25, -0.22, 2.05);
+  const end = new THREE.Vector3(3.78, 0.02, 3.68);
+  const mid = start.clone().lerp(end, 0.5);
+  mid.y += 0.16;
+  const curve = new THREE.CatmullRomCurve3([start, mid, end]);
+  group.add(new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 28, 0.018, 6, false),
+    new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x166534, emissiveIntensity: 0.4, roughness: 0.35 })
+  ));
+  const label = make3DLabel("Kinesin-1 · Outward Vesicle Transport (+ end)", "#4ade80", 1.25);
+  label.position.copy(mid);
+  label.position.y += 0.62;
+  group.add(label);
+
+  const vesicleGeo = new THREE.SphereGeometry(0.065, 10, 8);
+  const walkers = [];
+  for (let i = 0; i < 3; i++) {
+    const rig = template ? cloneRig(template) : new THREE.Group();
+    rig.scale.setScalar(0.28);
+    group.add(rig);
+    const vesicle = new THREE.Mesh(
+      vesicleGeo,
+      new THREE.MeshStandardMaterial({ color: 0xf4a261, emissive: 0xc2410c, emissiveIntensity: 0.75, transparent: true })
+    );
+    group.add(vesicle);
+    walkers.push({
+      rig,
+      vesicle,
+      phase: i / 3,
+      headL: rig.getObjectByName("Kinesin_Head_Left"),
+      headR: rig.getObjectByName("Kinesin_Head_Right"),
+      neckL: rig.getObjectByName("Kinesin_Neck_Linker_Left"),
+      neckR: rig.getObjectByName("Kinesin_Neck_Linker_Right")
+    });
+  }
+
+  function update(elapsed, motionScale = 1) {
+    const pace = Math.max(motionScale, 0.25);
+    for (const walker of walkers) {
+      const track = kinesinTrackProgress(elapsed * pace, walker.phase, 0.11);
+      curve.getPointAt(track.progress, _kinPos);
+      curve.getTangentAt(Math.min(0.999, track.progress), _kinTan);
+      _kinX.copy(_kinTan).normalize();
+      _kinUp.set(0, 1, 0);
+      if (Math.abs(_kinX.dot(_kinUp)) > 0.92) _kinUp.set(0, 0, 1);
+      _kinZ.crossVectors(_kinX, _kinUp).normalize();
+      _kinY.crossVectors(_kinZ, _kinX).normalize();
+      _kinBasis.makeBasis(_kinX, _kinY, _kinZ);
+      walker.rig.quaternion.setFromRotationMatrix(_kinBasis);
+      walker.rig.position.copy(_kinPos).addScaledVector(_kinY, 0.1);
+      const pose = kinesinHandPose(elapsed * 1.7 * pace + walker.phase);
+      if (walker.headL) walker.headL.position.x = pose.headLeftX;
+      if (walker.headR) walker.headR.position.x = pose.headRightX;
+      if (walker.neckL) walker.neckL.rotation.z = pose.neckLeft;
+      if (walker.neckR) walker.neckR.rotation.z = pose.neckRight;
+      if (track.released) {
+        const spill = (track.progress - 0.88) / 0.12;
+        walker.vesicle.position.copy(end).addScaledVector(_kinX, 0.28 * spill);
+        walker.vesicle.position.y += 0.04;
+        walker.vesicle.material.opacity = Math.max(0.05, 1 - spill);
+        walker.vesicle.scale.setScalar(0.85 + spill * 0.8);
+      } else {
+        walker.vesicle.position.copy(walker.rig.position).addScaledVector(_kinY, 0.16);
+        walker.vesicle.material.opacity = 1;
+        walker.vesicle.scale.setScalar(1);
+      }
+    }
+  }
+
+  return { group, update };
 }

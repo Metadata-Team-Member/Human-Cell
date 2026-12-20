@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { VIRUSES } from "./organelles.js";
 import { make3DLabel, cloneRig } from "./cellMachinery.js";
+import { iggDefenceState } from "./controlsMath.js";
 
 /**
  * Extracellular 4-Virus Staging Zone + Follow-Along Multi-Virus Attack Engine.
@@ -271,7 +272,7 @@ export function createVirusSystem(models, onRegisterPickable) {
   const focusPos = new THREE.Vector3(5.2, 0.2, 0);
   const tmpPos = new THREE.Vector3();
 
-  function update(attackState, elapsed, motionScale = 1) {
+  function update(attackState, elapsed, motionScale = 1, iggDeployed = false) {
     const spin = motionScale > 0 ? motionScale : 0;
     for (const [id, entry] of stageMeshes.entries()) {
       entry.mesh.rotation.y = elapsed * 0.55 * spin + (id.length * 0.5);
@@ -287,7 +288,10 @@ export function createVirusSystem(models, onRegisterPickable) {
     attackGroup.visible = true;
     hideAllActors();
 
-    const { attackType, stageIndex: st, stageU: u } = attackState;
+    const { attackType, stageIndex: st } = attackState;
+    let u = attackState.stageU;
+    const iggHold = Boolean(iggDeployed) && (attackType === "polyhedral" || attackType === "spherical") && st === 0;
+    if (iggHold) u = Math.min(u, 0.28);
     let forceNucleusTransparent = false;
     const SHOW_SCALE = 1.38;
     const BIO_SCALE = 0.4;
@@ -337,13 +341,13 @@ export function createVirusSystem(models, onRegisterPickable) {
           THREE.MathUtils.lerp(-0.85, 0.0, u)
         );
         actorPoly.rotation.y = elapsed * spin;
-        if (u > 0.62) {
+        if (u > 0.62 && !iggHold) {
           invagination.visible = true;
           invagination.position.set(5.42, 0.24, 0);
           invagination.scale.setScalar(0.55 + (u - 0.62) * 1.4);
         }
         focusPos.copy(actorPoly.position);
-        setActionLabel("Adenovirus Spikes Docking on Receptor", "#4ade80", focusPos.x, focusPos.y + liftFor(bioScale), focusPos.z);
+        setActionLabel(iggHold ? "✚ IgG Neutralised — Spike Blocked" : "Adenovirus Spikes Docking on Receptor", "#4ade80", focusPos.x, focusPos.y + liftFor(bioScale), focusPos.z);
       } else if (st === 1) {
         actorPoly.visible = true;
         actorPoly.scale.setScalar(BIO_SCALE);
@@ -444,7 +448,7 @@ export function createVirusSystem(models, onRegisterPickable) {
         );
         actorSpherical.rotation.y = elapsed * 0.9;
         focusPos.copy(actorSpherical.position);
-        setActionLabel("Trimeric Spikes Locking onto Receptor", "#38bdf8", focusPos.x, focusPos.y + 0.88, focusPos.z);
+        setActionLabel(iggHold ? "✚ IgG Neutralised — Spike Blocked" : "Trimeric Spikes Locking onto Receptor", "#38bdf8", focusPos.x, focusPos.y + 0.88, focusPos.z);
       } else if (st === 1) {
         // Direct Lipid Envelope Fusion with the Plasma Membrane Bilayer!
         actorSpherical.visible = u < 0.78;
@@ -561,8 +565,111 @@ export function createVirusSystem(models, onRegisterPickable) {
     const viralMix = !viralHijack ? 0 : st >= 5 ? 1 : u;
     const viralPore = attackType === "polyhedral" && st === 4;
     const ribosomeHijack = (attackType === "polyhedral" && st === 5) || (attackType === "spherical" && st === 2);
-    return { focusPos, forceNucleusTransparent, followDistance, viralHijack, viralMix, viralPore, ribosomeHijack };
+    const igg = iggDefenceState({ deployed: iggHold, distance: iggHold ? 0.2 : Infinity, attackStage: st });
+    return { focusPos, forceNucleusTransparent, followDistance, viralHijack, viralMix, viralPore, ribosomeHijack, iggBlocked: igg.blocked, iggLabel: igg.label };
   }
 
   return { root, update };
+}
+
+const _iggGoal = new THREE.Vector3();
+const _iggHome = new THREE.Vector3();
+
+export function createAntibodyPatrol(template) {
+  const group = new THREE.Group();
+  const agents = [];
+  for (let i = 0; i < 6; i++) {
+    const rig = template ? cloneRig(template) : new THREE.Group();
+    if (!template) {
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.04, 0.28, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.4 })
+      );
+      stem.position.y = -0.12;
+      const armL = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.025, 0.22, 4, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xeab308, emissiveIntensity: 0.45 })
+      );
+      armL.position.set(-0.12, 0.12, 0);
+      armL.rotation.z = 0.7;
+      const armR = armL.clone();
+      armR.position.x = 0.12;
+      armR.rotation.z = -0.7;
+      rig.add(stem, armL, armR);
+    }
+    rig.scale.setScalar(template ? 0.46 : 1);
+    group.add(rig);
+    agents.push({
+      rig,
+      phase: (i / 6) * Math.PI * 2,
+      fabL: rig.getObjectByName("IgG_Fab_Arm_Left"),
+      fabR: rig.getObjectByName("IgG_Fab_Arm_Right"),
+      tipL: rig.getObjectByName("IgG_Paratope_Tip_Left"),
+      tipR: rig.getObjectByName("IgG_Paratope_Tip_Right")
+    });
+  }
+  const label = make3DLabel("✚ IgG: Off", "#fde047", 1.35);
+  label.position.set(9.2, 1.7, 0);
+  group.add(label);
+  let nearest = Infinity;
+
+  function update(elapsed, dt, targets, deployed, motionScale = 1) {
+    nearest = Infinity;
+    const pace = Math.max(motionScale, 0.2);
+    agents.forEach((agent, i) => {
+      const homeX = 7.6 + (i % 3) * 1.15;
+      const homeY = 0.85 + (i % 2) * 0.55;
+      const homeZ = -2.4 + i * 0.95;
+      _iggHome.set(
+        homeX + Math.sin(elapsed * 0.45 * pace + agent.phase) * 0.4,
+        homeY + Math.cos(elapsed * 0.55 * pace + i) * 0.16,
+        homeZ + Math.cos(elapsed * 0.35 * pace + agent.phase) * 0.28
+      );
+      if (deployed && targets && targets.length) {
+        const target = targets[i % targets.length];
+        const side = i % 2 === 0 ? 0.42 : -0.42;
+        _iggGoal.set(target.x + side, target.y + 0.28, target.z + (i % 3 - 1) * 0.12);
+      } else {
+        _iggGoal.copy(_iggHome);
+      }
+      const k = 1 - Math.exp(-2.4 * dt * pace);
+      agent.rig.position.lerp(_iggGoal, k);
+      agent.rig.rotation.y = elapsed * 0.4 + agent.phase;
+      const reach = agent.rig.position.distanceTo(_iggGoal);
+      if (reach < nearest) nearest = reach;
+      const docked = deployed && reach < 0.35;
+      const flex = docked ? 0.22 : 0.08 * Math.sin(elapsed * 1.6 + i);
+      if (agent.fabL) agent.fabL.rotation.z = flex;
+      if (agent.fabR) agent.fabR.rotation.z = -flex;
+      for (const tip of [agent.tipL, agent.tipR]) {
+        if (tip && tip.material && tip.material.emissiveIntensity !== undefined) {
+          tip.material.emissiveIntensity = docked ? 1.15 : 0.35;
+        }
+      }
+    });
+    const defence = iggDefenceState({
+      deployed,
+      distance: deployed ? nearest : Infinity,
+      attackStage: null
+    });
+    label.material.opacity = deployed ? 0.96 : 0.7;
+    label.visible = true;
+    if (defence.label !== label.userData.caption) {
+      const fresh = make3DLabel(defence.label, "#fde047", 1.35);
+      const nextMap = fresh.material.map;
+      fresh.material.map = null;
+      fresh.material.dispose();
+      const oldMap = label.material.map;
+      label.material.map = nextMap;
+      label.material.needsUpdate = true;
+      label.scale.copy(fresh.scale);
+      if (label.userData.baseScale) label.userData.baseScale.copy(fresh.scale);
+      else label.userData.baseScale = fresh.scale.clone();
+      if (oldMap && oldMap !== nextMap) oldMap.dispose();
+      label.userData.caption = defence.label;
+    }
+    return { ...defence, nearest };
+  }
+
+  return { group, update };
 }
