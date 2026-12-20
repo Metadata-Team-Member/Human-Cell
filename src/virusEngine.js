@@ -239,6 +239,8 @@ export function createVirusSystem(models, onRegisterPickable) {
       actionLabel.material.map = newMap;
       actionLabel.material.needsUpdate = true;
       actionLabel.scale.copy(fresh.scale);
+      if (actionLabel.userData.baseScale) actionLabel.userData.baseScale.copy(fresh.scale);
+      else actionLabel.userData.baseScale = fresh.scale.clone();
       if (oldMap && oldMap !== newMap) oldMap.dispose();
     }
     actionLabel.material.opacity = 0.96;
@@ -383,7 +385,7 @@ export function createVirusSystem(models, onRegisterPickable) {
         highwayMesh.visible = true;
         actorPolyCapsid.visible = true;
         actorPolyCapsid.scale.setScalar(CAPSID_SCALE);
-        actorPolyCapsid.position.set(1.70, -0.35, 0.0);
+        actorPolyCapsid.position.set(1.9, -0.35, 0.0);
         actorPolyCapsid.rotation.y = elapsed * 0.6 * Math.max(spin, 0.2);
 
         for (let i = 0; i < streamParts.length; i++) {
@@ -392,7 +394,7 @@ export function createVirusSystem(models, onRegisterPickable) {
           p.visible = lu > 0.02;
           if (p.visible) {
             p.position.set(
-              THREE.MathUtils.lerp(1.70, 0.22, lu),
+              THREE.MathUtils.lerp(1.9, 0.22, lu),
               THREE.MathUtils.lerp(-0.35, -0.23, lu) + Math.sin(lu * 9 + i) * 0.05,
               Math.cos(lu * 9 + i) * 0.05
             );
@@ -557,7 +559,9 @@ export function createVirusSystem(models, onRegisterPickable) {
         : 1.15;
     const viralHijack = attackType === "polyhedral" && st >= 4;
     const viralMix = !viralHijack ? 0 : st >= 5 ? 1 : u;
-    return { focusPos, forceNucleusTransparent, followDistance, viralHijack, viralMix };
+    const viralPore = attackType === "polyhedral" && st === 4;
+    const ribosomeHijack = (attackType === "polyhedral" && st === 5) || (attackType === "spherical" && st === 2);
+    return { focusPos, forceNucleusTransparent, followDistance, viralHijack, viralMix, viralPore, ribosomeHijack };
   }
 
   return { root, update };

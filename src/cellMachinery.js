@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { spriteScaleFactor } from "./controlsMath.js";
 
 export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
   const font = "600 28px system-ui, -apple-system, sans-serif";
@@ -47,8 +48,32 @@ export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
   const sprite = new THREE.Sprite(mat);
   const widthScale = scaleX * (canvas.width / 720);
   sprite.scale.set(widthScale, scaleX * (104 / 720), 1);
+  sprite.userData.baseScale = sprite.scale.clone();
   sprite.renderOrder = 25;
   return sprite;
+}
+
+const watchedLabels = new Set();
+const _labelWorld = new THREE.Vector3();
+
+export function watchLabels(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (obj.isSprite && obj.userData.baseScale) watchedLabels.add(obj);
+  });
+}
+
+export function updateLabelScales(camera) {
+  for (const sprite of watchedLabels) {
+    if (!sprite.parent) {
+      watchedLabels.delete(sprite);
+      continue;
+    }
+    const base = sprite.userData.baseScale;
+    sprite.getWorldPosition(_labelWorld);
+    const factor = spriteScaleFactor(camera.position.distanceTo(_labelWorld));
+    sprite.scale.set(base.x * factor, base.y * factor, base.z * factor);
+  }
 }
 
 export function cloneRig(src) {
@@ -217,7 +242,7 @@ export function createMitochondriaMachinery(heroPos) {
   }
 
   // Proximity 3D labels over the hero mitochondrion
-  const lblSynth = make3DLabel("ATP Synthase Turbines (Cristae)", "#fde047", 1.55);
+  const lblSynth = make3DLabel("F0/F1 ATP Synthase (Cristae)", "#fde047", 1.55);
   const lblMtDna = make3DLabel("Circular mtDNA & H⁺ Gradient", "#5eead4", 1.48);
   lblSynth.position.set(0.05, 0.72, 0.0);
   lblMtDna.position.set(-0.35, 0.42, 0.35);
@@ -225,6 +250,8 @@ export function createMitochondriaMachinery(heroPos) {
 
   let spinPhase = 0;
   let atpStars = null;
+  let synthases = null;
+  const SYNTH_SCALE = 0.24;
 
   function mountAtpModel(template) {
     if (!template) return;
@@ -239,38 +266,91 @@ export function createMitochondriaMachinery(heroPos) {
     for (const a of atps) a.mesh.visible = false;
   }
 
+  function mountAtpSynthase(template) {
+    if (!template) return;
+    synthases = turbineOffsets.map(([tx, ty, tz], i) => {
+      const rig = cloneRig(template);
+      rig.scale.setScalar(SYNTH_SCALE);
+      rig.position.set(tx, ty - 0.02, tz);
+      rig.rotation.y = i * 0.85;
+      group.add(rig);
+      const alphas = [1, 2, 3].map((n) => rig.getObjectByName(`F1_Alpha_${n}`)).filter(Boolean);
+      const betas = [1, 2, 3].map((n) => rig.getObjectByName(`F1_Beta_${n}`)).filter(Boolean);
+      return {
+        rig,
+        rotor: rig.getObjectByName("F0_C_Ring_Rotor"),
+        gamma: rig.getObjectByName("Central_Gamma_Stalk"),
+        catalytic: alphas.concat(betas)
+      };
+    });
+    for (const head of turbines) {
+      if (head.parent) head.parent.visible = false;
+    }
+  }
+
+  function channelPoint(index, out) {
+    const [tx, ty, tz] = turbineOffsets[index];
+    const yaw = synthases ? synthases[index].rig.rotation.y : 0;
+    const radial = 0.237 * SYNTH_SCALE;
+    out.set(
+      tx + radial * Math.cos(yaw),
+      ty - 0.02 + -0.325 * SYNTH_SCALE,
+      tz - radial * Math.sin(yaw)
+    );
+    return out;
+  }
+
+  const _channel = new THREE.Vector3();
+
   function update(dt, elapsed, camDistToMito, showLabels, motionScale = 1) {
     const proximityBoost = 1.0 + 1.8 * Math.max(0, Math.min(1, (4.5 - camDistToMito) / 2.6));
-    spinPhase += dt * 2.8 * proximityBoost * motionScale;
+    spinPhase += dt * 2.8 * proximityBoost * Math.max(motionScale, 0.15);
 
-    for (let i = 0; i < turbines.length; i++) {
-      turbines[i].rotation.y = spinPhase + i * 0.9;
+    if (synthases) {
+      synthases.forEach((synth, i) => {
+        const spin = spinPhase * 1.35 + i * 0.4;
+        if (synth.rotor) synth.rotor.rotation.y = spin;
+        if (synth.gamma) synth.gamma.rotation.y = spin;
+        const step = Math.floor(spinPhase * 1.7 + i) % Math.max(1, synth.catalytic.length);
+        synth.catalytic.forEach((mesh, k) => {
+          if (mesh.material && mesh.material.emissiveIntensity !== undefined) {
+            mesh.material.emissiveIntensity = k === step ? 1.05 : 0.2;
+          }
+        });
+      });
+    } else {
+      for (let i = 0; i < turbines.length; i++) {
+        turbines[i].rotation.y = spinPhase + i * 0.9;
+      }
+      turbMat.emissiveIntensity = 0.55 + 0.35 * (proximityBoost - 1.0) / 1.8;
     }
-    turbMat.emissiveIntensity = 0.55 + 0.35 * (proximityBoost - 1.0) / 1.8;
 
     for (const p of protons) {
-      const u = (elapsed * 0.48 * motionScale * (0.7 + 0.3 * proximityBoost) + p.phase) % 1.0;
+      const u = (elapsed * 0.48 * Math.max(motionScale, 0.2) * (0.7 + 0.3 * proximityBoost) + p.phase) % 1.0;
       const [tx, ty, tz] = turbineOffsets[p.idx];
+      if (synthases) channelPoint(p.idx, _channel);
+      else _channel.set(tx, ty, tz);
       p.mesh.position.set(
-        tx + Math.cos(u * Math.PI * 2 + p.phase * 6) * 0.10 * (1 - u),
-        ty - 0.12 + u * 0.24,
-        tz + Math.sin(u * Math.PI * 2 + p.phase * 6) * 0.10 * (1 - u)
+        _channel.x + Math.cos(u * Math.PI * 2 + p.phase * 6) * 0.1 * (1 - u),
+        _channel.y - 0.08 + u * 0.22,
+        _channel.z + Math.sin(u * Math.PI * 2 + p.phase * 6) * 0.1 * (1 - u)
       );
     }
 
     const packets = atpStars || atps;
     for (const a of packets) {
-      const u = (elapsed * 0.34 * motionScale * (0.7 + 0.3 * proximityBoost) + a.phase) % 1.0;
+      const u = (elapsed * 0.34 * Math.max(motionScale, 0.2) * (0.7 + 0.3 * proximityBoost) + a.phase) % 1.0;
       const [tx, ty, tz] = turbineOffsets[a.idx];
+      const launchY = synthases ? ty + 0.5 * SYNTH_SCALE : ty + 0.1;
       a.mesh.position.set(
         tx + Math.cos(a.angle) * u * 0.42,
-        ty + 0.10 + u * 0.68,
+        launchY + u * 0.62,
         tz + Math.sin(a.angle) * u * 0.42
       );
       const sc = Math.sin(u * Math.PI);
       if (atpStars) a.mesh.scale.setScalar(0.13 * Math.max(0.35, sc));
       else a.mesh.scale.setScalar(Math.max(0.01, sc * 1.15));
-      a.mesh.rotation.y = elapsed * 3.0 * motionScale;
+      a.mesh.rotation.y = elapsed * 3.0 * Math.max(motionScale, 0.2);
       if (a.p3) {
         const release = u > 0.42 ? (u - 0.42) / 0.58 : 0;
         a.p3.position.set(0.22 * release, 0.1 * release, 0);
@@ -284,7 +364,7 @@ export function createMitochondriaMachinery(heroPos) {
     lblMtDna.visible = alpha > 0.03;
   }
 
-  return { group, update, mountAtpModel };
+  return { group, update, mountAtpModel, mountAtpSynthase };
 }
 
 // ---------------------------------------------------------------------------
@@ -606,15 +686,18 @@ export function createNuclearMachinery() {
 
     // RNA Polymerase II spooling mRNA toward nuclear pore
     rnaPol.rotation.y = elapsed * motionScale * (0.8 + nuclearActivity);
+    let exporting = false;
     for (let i = 0; i < mrnaBeads.length; i++) {
       const u = ((elapsed * 0.30 * motionScale * Math.max(viral.active ? 1 : nuclearActivity, 0.15)) + i * 0.085) % 1.0;
       mrnaBeads[i].position.set(
-        -0.25 + u * 1.15,
-        -0.42 + Math.sin(u * Math.PI * 3) * 0.06 + u * 0.1,
-        0.28 + u * 0.38
+        THREE.MathUtils.lerp(0.12, 0.02, u),
+        THREE.MathUtils.lerp(-0.12, -0.02, u) + Math.sin(u * 7 + i) * 0.035,
+        THREE.MathUtils.lerp(0.18, 1.42, u)
       );
       mrnaBeads[i].scale.setScalar(Math.sin(u * Math.PI) * (viral.active ? 1.25 : 1.1));
+      if (u > 0.62) exporting = true;
     }
+    api.exportingMrna = exporting && (nuclearActivity > 0.2 || viral.active);
 
     // Labels appear cleanly ONLY when user is inside/close to nucleus (nuclearActivity > 0.65)
     const insideAlpha = showLabels ? Math.max(0, Math.min(1, (nuclearActivity - 0.55) / 0.35)) : 0;
@@ -692,5 +775,153 @@ export function createNuclearMachinery() {
     viralLabel.position.set(forkX, 0.62, 0.02);
   }
 
-  return { group, update, mountMolecularModels, setViralMode };
+  const api = { group, update, mountMolecularModels, setViralMode, exportingMrna: false };
+  return api;
+}
+
+const _up = new THREE.Vector3(0, 1, 0);
+const _normal = new THREE.Vector3();
+
+export function createTranslatingRibosome(template) {
+  const group = new THREE.Group();
+  const rig = cloneRig(template);
+  group.add(rig);
+  const trnaA = rig.getObjectByName("tRNA_A_Site");
+  const trnaP = rig.getObjectByName("tRNA_P_Site");
+  const trnaE = rig.getObjectByName("tRNA_E_Site");
+  const peptide = rig.getObjectByName("Nascent_Polypeptide");
+  const mrna = rig.getObjectByName("mRNA_Strand");
+  for (const mesh of [trnaA, trnaP, trnaE, peptide, mrna]) {
+    if (mesh && mesh.material) {
+      mesh.material = mesh.material.clone();
+      mesh.material.transparent = true;
+    }
+  }
+  const codonBeads = [];
+  const beadGeo = new THREE.SphereGeometry(0.045, 8, 6);
+  const beadMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.85 });
+  for (let i = 0; i < 5; i++) {
+    const bead = new THREE.Mesh(beadGeo, beadMat);
+    bead.visible = false;
+    rig.add(bead);
+    codonBeads.push(bead);
+  }
+  const label = make3DLabel("80S Ribosome · A → P → E sites", "#facc15", 0.95);
+  const hijackLabel = make3DLabel("● Host 80S Ribosome Hijacked — Translating Viral Proteins!", "#fde047", 1.05);
+  label.position.set(0, 0.52, 0);
+  hijackLabel.position.set(0, 0.56, 0);
+  group.add(label, hijackLabel);
+  let hijack = false;
+
+  function setHijack(on) {
+    hijack = Boolean(on);
+  }
+
+  function update(elapsed, showLabels, motionScale = 1) {
+    const pace = Math.max(motionScale, hijack ? 1 : 0.35);
+    const slide = (elapsed * 0.42 * pace) % 1;
+    const hop = slide < 0.72 ? slide / 0.72 : 0;
+    if (trnaA) trnaA.position.x = -0.16 * hop;
+    if (trnaP) trnaP.position.x = -0.16 * hop;
+    if (trnaE) {
+      trnaE.position.x = -0.1 * hop;
+      if (trnaE.material) trnaE.material.opacity = 1 - hop * 0.72;
+    }
+    if (mrna) {
+      mrna.position.x = -0.06 * hop;
+      if (mrna.material && mrna.material.emissive) {
+        mrna.material.emissive.set(hijack ? 0xfde047 : 0x854d0e);
+        mrna.material.emissiveIntensity = hijack ? 0.9 : 0.25;
+      }
+    }
+    if (peptide) {
+      const grow = 1 + 0.32 * hop;
+      peptide.scale.set(1, grow, 1);
+      peptide.position.y = 0.45 * (1 - grow);
+    }
+    for (let i = 0; i < codonBeads.length; i++) {
+      const bead = codonBeads[i];
+      bead.visible = hijack;
+      if (!bead.visible) continue;
+      const u = (slide + i * 0.18) % 1;
+      bead.position.set(-0.55 + u * 1.05, -0.03, -0.05);
+    }
+    const show = showLabels ? 0.95 : 0;
+    label.visible = !hijack && show > 0;
+    label.material.opacity = hijack ? 0 : show;
+    hijackLabel.visible = hijack;
+    hijackLabel.material.opacity = hijack ? 0.96 : 0;
+  }
+
+  return { group, rig, update, setHijack };
+}
+
+export function createNuclearPores(template) {
+  const group = new THREE.Group();
+  const specs = [
+    { n: [1, 0, 0], role: "viral" },
+    { n: [0, 0, 1], role: "mrna" },
+    { n: [-1, 0, 0], role: "other" },
+    { n: [0, 0, -1], role: "other" },
+    { n: [0.72, 0.42, 0.55], role: "other" },
+    { n: [-0.62, 0.48, 0.62], role: "other" },
+    { n: [0.5, -0.42, -0.76], role: "other" },
+    { n: [-0.7, -0.32, 0.64], role: "other" },
+    { n: [0.22, 0.78, -0.58], role: "other" },
+    { n: [-0.28, -0.72, -0.64], role: "other" }
+  ];
+  const pores = specs.map((spec, i) => {
+    const rig = cloneRig(template);
+    rig.scale.setScalar(0.4);
+    _normal.set(spec.n[0], spec.n[1], spec.n[2]).normalize();
+    rig.position.copy(_normal).multiplyScalar(1.7);
+    rig.quaternion.setFromUnitVectors(_up, _normal);
+    group.add(rig);
+    return {
+      rig,
+      role: spec.role,
+      phase: i * 0.6,
+      filaments: rig.getObjectByName("NPC_Cytoplasmic_Filaments"),
+      channel: rig.getObjectByName("NPC_FG_Channel_Mesh")
+    };
+  });
+  let viralTraffic = false;
+  let mrnaTraffic = false;
+
+  function setEnvelopeOpacity(opacity) {
+    const faded = Math.max(0.16, Math.min(1, opacity));
+    for (const pore of pores) {
+      const keep = (pore.role === "viral" && viralTraffic) || (pore.role === "mrna" && mrnaTraffic);
+      const value = keep ? Math.max(faded, 0.55) : faded;
+      pore.rig.traverse((obj) => {
+        if (!obj.material) return;
+        obj.material.transparent = true;
+        obj.material.opacity = value;
+        obj.material.depthWrite = value > 0.72;
+      });
+    }
+  }
+
+  function setTraffic(flags) {
+    viralTraffic = Boolean(flags && flags.viral);
+    mrnaTraffic = Boolean(flags && flags.mrna);
+  }
+
+  function update(elapsed, motionScale = 1) {
+    const sway = Math.max(motionScale, 0.35);
+    for (const pore of pores) {
+      const busy = (pore.role === "viral" && viralTraffic) || (pore.role === "mrna" && mrnaTraffic);
+      const amp = busy ? 0.16 : 0.07;
+      if (pore.filaments) {
+        pore.filaments.rotation.z = Math.sin(elapsed * 1.35 * sway + pore.phase) * amp;
+        pore.filaments.rotation.x = Math.cos(elapsed * 1.05 * sway + pore.phase) * amp * 0.65;
+      }
+      if (pore.channel && pore.channel.material && pore.channel.material.emissiveIntensity !== undefined) {
+        const pulse = busy ? 0.85 + 0.45 * Math.sin(elapsed * 6 + pore.phase) : 0.28;
+        pore.channel.material.emissiveIntensity = pulse;
+      }
+    }
+  }
+
+  return { group, setEnvelopeOpacity, setTraffic, update };
 }

@@ -12,7 +12,7 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "../src/timelines.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState } from "../src/controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit } from "../src/controlsMath.js";
 
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const mainSrc = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
@@ -41,7 +41,9 @@ test("All 10 organelles and 4 virus morphologies are complete and colour-blind a
     assert.ok(v, `Missing virus: ${id}`);
     assert.equal(v.stagePos.length, 3);
   }
-  assert.equal(Object.keys(ZONES).length, 5);
+  assert.equal(Object.keys(ZONES).length, 6);
+  assert.ok(ZONES.ribosomes);
+  assert.equal(ZONES.ribosomes.target[0], 0.25);
 });
 
 test("Distance-driven nuclear transparency smoothly turns glass-clear as camera approaches", () => {
@@ -98,8 +100,15 @@ test("HUD zone symbols match organelle glyphs and the membrane is not Golgi", ()
   assert.ok(zoneButtonText("mitochondrion").includes("⬢"));
   assert.ok(zoneButtonText("nucleus").includes("◉"));
   assert.ok(zoneButtonText("viruses").includes(getVirusById("polyhedral").symbol));
+  assert.ok(zoneButtonText("ribosomes").startsWith(getOrganelleById("ribosomes").symbol));
+  assert.ok(zoneButtonText("overview").startsWith("★"));
+  assert.equal(zoneButtonText("overview").includes("⌖"), false);
+  assert.equal(zoneButtonText("overview").includes("□"), false);
+  const used = new Set([...ORGANELLES, ...VIRUSES].map((item) => item.symbol));
+  assert.equal(used.has("★"), false);
   assert.equal(zoneButtonText("overview").includes("◎"), false);
   assert.equal(zoneButtonText("overview").includes("≡"), false);
+  assert.equal(zoneButtonText("overview").includes("◉"), false);
 });
 
 test("DNA playback starts at stage 1, not mid-fork", () => {
@@ -144,4 +153,33 @@ test("Scrubber flag blocks slider writes while dragging and releases on pointeru
   scrub.onChange();
   assert.equal(scrub.isScrubbing, false);
   assert.equal(scrub.shouldWriteSlider(), true);
+});
+
+test("Close-up sprite scale shrinks and never exceeds the authored size", () => {
+  assert.equal(spriteScaleFactor(0.2), 0.26);
+  assert.ok(spriteScaleFactor(1.1) < 0.4);
+  assert.ok(spriteScaleFactor(2.2) > 0.45 && spriteScaleFactor(2.2) < 0.6);
+  assert.equal(spriteScaleFactor(9), 1);
+  assert.equal(spriteScaleFactor(Number.NaN), 0.26);
+  assert.ok(spriteScaleFactor(0.5) < spriteScaleFactor(4));
+});
+
+test("Interact targeting ignores points behind the camera when the view is tight", () => {
+  const cam = [1.2, -0.2, 0.1];
+  const look = [-1, 0, 0];
+  assert.equal(isInteractInFront(cam, look, [0.2, -0.2, 0.1], 0.45), true);
+  assert.equal(isInteractInFront(cam, look, [4.2, -0.4, 2.0], 0.45), false);
+  assert.equal(interactSearchLimit(true), 2.4);
+  assert.equal(interactSearchLimit(false), 14);
+  assert.ok(interactSearchLimit(true) < 3);
+});
+
+test("v4 molecular models are loaded with a settled fallback and cache key", () => {
+  for (const name of ["ribosome_translation", "atp_synthase", "nuclear_pore_complex"]) {
+    assert.match(mainSrc, new RegExp(`"${name}"`));
+  }
+  assert.match(mainSrc, /Promise\.allSettled/);
+  assert.match(indexHtml, /styles\.css\?v=4/);
+  assert.match(indexHtml, /app\.js\?v=4/);
+  assert.match(mainSrc, /glb\?v=4/);
 });
