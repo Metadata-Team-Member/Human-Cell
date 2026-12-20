@@ -227,567 +227,6 @@ def export_glb(filename: str):
 
 
 # ---------------------------------------------------------------------------
-# 1. Plasma Membrane with Detailed Hydrophilic / Hydrophobic Phospholipid Bilayer
-# ---------------------------------------------------------------------------
-def build_plasma_membrane_cutaway():
-    reset_scene()
-    mat_outer = make_mat("MembraneBody", "#1d5c7a", roughness=0.40, metallic=0.06, emission="#0d3144", emission_strength=0.18)
-    mat_heads = make_mat("HydrophilicHeads", "#5eead4", roughness=0.26, metallic=0.10, emission="#14b8a6", emission_strength=0.42)
-    mat_tails = make_mat("HydrophobicTails", "#fbbf24", roughness=0.38, metallic=0.04, emission="#b45309", emission_strength=0.30)
-    mat_chol = make_mat("CholesterolStruts", "#f472b6", roughness=0.32, metallic=0.08, emission="#be185d", emission_strength=0.28)
-    mat_channel = make_mat("TransmembraneChannel", "#818cf8", roughness=0.26, metallic=0.16, emission="#4f46e5", emission_strength=0.36)
-    mat_receptor = make_mat("GlycoproteinReceptor", "#38bdf8", roughness=0.24, metallic=0.14, emission="#0284c7", emission_strength=0.48)
-
-    # Thick cutaway bowl (outer radius 5.05, inner 4.65 -> 0.40 bilayer thickness!)
-    bm_bowl = make_shell_bowl(radius_out=5.05, radius_in=4.65, z_cut=0.14, segs=64, rings=22, invert=False)
-    add_mesh_obj("PlasmaMembraneBowl", bm_bowl, mat_outer)
-
-    # Detailed Phospholipid Bilayer Showcase along the entire cutaway rim!
-    # Outer & inner rows of hydrophilic phosphate heads + paired hydrophobic fatty-acid tails
-    bm_heads = bmesh.new()
-    bm_tails = bmesh.new()
-    bm_chol = bmesh.new()
-
-    num_lipids = 88
-    z_rim = 0.16
-    for i in range(num_lipids):
-        a = 2.0 * math.pi * i / num_lipids
-        # Leave clean openings for embedded channel proteins at specific angles
-        if any(abs((a - ca + math.pi) % (2 * math.pi) - math.pi) < 0.085 for ca in (-1.25, 0.45, 2.35)):
-            continue
-        ca, sa = math.cos(a), math.sin(a)
-        # Outer hydrophilic head (r = 5.04) & inner hydrophilic head (r = 4.66)
-        for z_off in (0.0, 0.12):
-            add_icosphere(bm_heads, radius=0.068, center=(5.04 * ca, 5.04 * sa, z_rim + z_off), subdivisions=1)
-            add_icosphere(bm_heads, radius=0.068, center=(4.66 * ca, 4.66 * sa, z_rim + z_off), subdivisions=1)
-
-        # Two wavy hydrophobic fatty-acid tails per head pointing inward into the core (r = 4.97 -> 4.86 and 4.73 -> 4.84)
-        for side_r, dir_r in ((4.97, -1.0), (4.73, 1.0)):
-            for t_off in (-0.025, 0.025):
-                a_t = a + t_off * 0.28
-                ct, st = math.cos(a_t), math.sin(a_t)
-                r0 = side_r
-                r1 = side_r + dir_r * 0.065
-                r2 = side_r + dir_r * 0.115
-                pts = [
-                    (r0 * ct, r0 * st, z_rim + 0.06),
-                    (r1 * ct + (-st) * 0.02, r1 * st + ct * 0.02, z_rim + 0.045),
-                    (r2 * ct, r2 * st, z_rim + 0.06),
-                ]
-                add_tube(bm_tails, pts, radius=0.017, segs=5, cap=False)
-
-        # Cholesterol molecules wedged between hydrophobic tails every 6th lipid
-        if i % 6 == 0:
-            r_mid = 4.85
-            m = Matrix.Translation((r_mid * ca, r_mid * sa, z_rim + 0.06)) @ Euler((0, 0, a), "XYZ").to_matrix().to_4x4()
-            bmesh.ops.create_cube(bm_chol, size=0.09, matrix=m @ Matrix.Diagonal((1.4, 0.45, 1.1, 1.0)))
-
-    add_mesh_obj("HydrophilicPhosphateHeads", bm_heads, mat_heads)
-    add_mesh_obj("HydrophobicFattyAcidTails", bm_tails, mat_tails)
-    add_mesh_obj("CholesterolMolecules", bm_chol, mat_chol)
-
-    # Prominent Transmembrane Protein Channels embedded across the bilayer (especially at front showcase a = -1.25 -> +Z front in glTF!)
-    bm_chan = bmesh.new()
-    for a in (-1.25, 0.45, 2.35):
-        pos = Vector((4.85 * math.cos(a), 4.85 * math.sin(a), z_rim + 0.06))
-        normal = Vector((math.cos(a), math.sin(a), 0.0)).normalized()
-        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
-        # Hollow transmembrane pore barrel built from 6 alpha-helix pillars around a central channel!
-        for k in range(6):
-            ka = 2.0 * math.pi * k / 6.0
-            pillar_m = m @ Matrix.Translation((0.16 * math.cos(ka), 0.16 * math.sin(ka), 0.0))
-            bmesh.ops.create_cone(bm_chan, cap_ends=True, cap_tris=False, segments=8, radius1=0.065, radius2=0.065, depth=0.64, matrix=pillar_m)
-        add_torus(bm_chan, major_r=0.17, minor_r=0.045, major_segs=14, minor_segs=8, matrix=m @ Matrix.Translation((0, 0, 0.28)))
-        add_torus(bm_chan, major_r=0.17, minor_r=0.045, major_segs=14, minor_segs=8, matrix=m @ Matrix.Translation((0, 0, -0.28)))
-    add_mesh_obj("TransmembraneChannels", bm_chan, mat_channel)
-
-    # Surface Glycoprotein Receptors (including primary viral docking receptor at angle 0 -> +X in glTF!)
-    bm_rec = bmesh.new()
-    for a, elev, scale_r in ((0.0, 0.02, 1.35), (-0.85, 0.02, 1.0), (1.45, -0.04, 0.95), (3.1, -0.05, 0.95)):
-        r = 5.06
-        pos = Vector((r * math.cos(elev) * math.cos(a), r * math.cos(elev) * math.sin(a), r * math.sin(elev) + 0.14))
-        normal = Vector((math.cos(a), math.sin(a), 0.08)).normalized()
-        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
-        bmesh.ops.create_cone(bm_rec, cap_ends=True, cap_tris=False, segments=10, radius1=0.055 * scale_r, radius2=0.068 * scale_r, depth=0.34 * scale_r, matrix=m @ Matrix.Translation((0, 0, 0.15 * scale_r)))
-        for sign in (-1, 1):
-            arm_m = m @ Matrix.Translation((0, 0, 0.30 * scale_r)) @ Euler((0, sign * 0.52, 0), "XYZ").to_matrix().to_4x4() @ Matrix.Translation((0, 0, 0.13 * scale_r))
-            bmesh.ops.create_cone(bm_rec, cap_ends=True, cap_tris=False, segments=10, radius1=0.046 * scale_r, radius2=0.082 * scale_r, depth=0.26 * scale_r, matrix=arm_m)
-    add_mesh_obj("GlycoproteinReceptors", bm_rec, mat_receptor)
-
-    export_glb("plasma_membrane_cutaway.glb")
-
-
-# ---------------------------------------------------------------------------
-# 2. Plasma Membrane Translucent Upper Dome
-# ---------------------------------------------------------------------------
-def build_plasma_membrane_shell():
-    reset_scene()
-    mat_dome = make_mat("MembraneDome", "#38bdf8", roughness=0.20, metallic=0.05, emission="#0c4a6e", emission_strength=0.14, alpha=0.22)
-    bm = make_shell_bowl(radius_out=5.06, radius_in=4.95, z_cut=0.14, segs=48, rings=16, invert=True)
-    add_mesh_obj("PlasmaMembraneDome", bm, mat_dome)
-    export_glb("plasma_membrane_shell.glb")
-
-
-# ---------------------------------------------------------------------------
-# 3 & 4. Continuous Transparent-on-Approach Nuclear Envelope + Rich Interior
-# ---------------------------------------------------------------------------
-def build_nucleus():
-    # Continuous double-layered Nuclear Envelope studded with 38 octagonal Nuclear Pore Complexes
-    reset_scene()
-    mat_env = make_mat("NuclearEnvelope", "#6d5bd0", roughness=0.32, metallic=0.08, emission="#3b2c91", emission_strength=0.32, alpha=0.92)
-    mat_pore = make_mat("NuclearPoreComplex", "#ddd6fe", roughness=0.25, metallic=0.14, emission="#a78bfa", emission_strength=0.45, alpha=0.98)
-
-    bm_env = bmesh.new()
-    bmesh.ops.create_uvsphere(bm_env, u_segments=40, v_segments=24, radius=1.68)
-    add_mesh_obj("NuclearEnvelopeOuter", bm_env, mat_env)
-
-    # 38 Octagonal Nuclear Pore Complexes (NPCs) with cytoplasmic ring + central channel
-    bm_pores = bmesh.new()
-    golden = math.pi * (3.0 - math.sqrt(5.0))
-    n_pores = 38
-    for i in range(n_pores):
-        y = 1.0 - (i / float(n_pores - 1)) * 2.0
-        r_xy = math.sqrt(max(0.0, 1.0 - y * y))
-        theta = golden * i
-        normal = Vector((math.cos(theta) * r_xy, math.sin(theta) * r_xy, y)).normalized()
-        pos = normal * 1.69
-        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
-        add_torus(bm_pores, major_r=0.125, minor_r=0.036, major_segs=8, minor_segs=6, matrix=m)
-    # Prominent docking pore right on +X face (1.69, 0, 0) for Adenovirus injection!
-    m_dock = Matrix.Translation((1.70, 0.0, 0.0)) @ Vector((0, 0, 1)).rotation_difference(Vector((1, 0, 0))).to_matrix().to_4x4()
-    add_torus(bm_pores, major_r=0.155, minor_r=0.044, major_segs=8, minor_segs=6, matrix=m_dock)
-    add_mesh_obj("NuclearPoreComplexes", bm_pores, mat_pore)
-    export_glb("nucleus_envelope.glb")
-
-    # Nuclear Interior: Dense Nucleolus, Nuclear Lamina mesh, Euchromatin & Heterochromatin
-    reset_scene()
-    mat_nucleolus = make_mat("Nucleolus", "#f472b6", roughness=0.30, metallic=0.06, emission="#db2777", emission_strength=0.45)
-    mat_hetero = make_mat("Heterochromatin", "#7c3aed", roughness=0.44, metallic=0.04, emission="#4c1d95", emission_strength=0.25)
-    mat_eu = make_mat("Euchromatin", "#c4b5fd", roughness=0.36, metallic=0.05, emission="#8b5cf6", emission_strength=0.32)
-
-    bm_nuc = bmesh.new()
-    add_icosphere(bm_nuc, radius=0.42, center=(-0.48, 0.42, -0.32), subdivisions=3)
-    add_mesh_obj("Nucleolus", bm_nuc, mat_nucleolus)
-
-    # Condensed peripheral heterochromatin clumps along inner nuclear lamina
-    bm_het = bmesh.new()
-    for a in (0.6, 1.8, 3.0, 4.2, 5.4):
-        cx, cy = 1.28 * math.cos(a), 1.28 * math.sin(a)
-        add_icosphere(bm_het, radius=0.22, center=(cx, cy, -0.45), subdivisions=2, scale=(1.2, 0.8, 0.65))
-        add_icosphere(bm_het, radius=0.18, center=(cx * 0.92, cy * 0.92, 0.48), subdivisions=2, scale=(1.1, 0.75, 0.6))
-    add_mesh_obj("HeterochromatinClumps", bm_het, mat_hetero)
-
-    # Loose active euchromatin loops threading through the nucleoplasm
-    bm_eu = bmesh.new()
-    for s in range(5):
-        pts = []
-        base_a = s * (2.0 * math.pi / 5.0)
-        for k in range(24):
-            t = k / 23.0
-            ang = base_a + t * 3.4
-            rad = 0.68 + 0.45 * math.sin(t * math.pi)
-            z = -0.78 + 1.35 * t + 0.14 * math.sin(t * 8.0 + s)
-            pts.append((rad * math.cos(ang), rad * math.sin(ang), z))
-        add_tube(bm_eu, pts, radius=0.028, segs=6)
-    add_mesh_obj("EuchromatinFibres", bm_eu, mat_eu)
-    export_glb("nucleus_interior.glb")
-
-
-# ---------------------------------------------------------------------------
-# 5. High-Detail Living Mitochondrion (Outer Membrane, Deep Cristae, mtDNA, Mitoribosomes)
-# ---------------------------------------------------------------------------
-def build_mitochondrion_detailed():
-    reset_scene()
-    mat_outer = make_mat("MitoOuter", "#c2410c", roughness=0.34, metallic=0.08, emission="#7c2d12", emission_strength=0.22)
-    mat_inner = make_mat("MitoInnerCristae", "#f59e0b", roughness=0.28, metallic=0.10, emission="#d97706", emission_strength=0.36)
-    mat_matrix = make_mat("MitoMatrix", "#fbbf24", roughness=0.40, metallic=0.04, emission="#92400e", emission_strength=0.26)
-    mat_mtdna = make_mat("MitoDNA", "#63d2c6", roughness=0.25, metallic=0.12, emission="#14b8a6", emission_strength=0.58)
-    mat_mribo = make_mat("Mitoribosomes", "#fef08a", roughness=0.30, metallic=0.08, emission="#eab308", emission_strength=0.45)
-
-    # Outer smooth capsule cutaway (lower 65% bowl)
-    bm_out = bmesh.new()
-    segs_u = 42
-    segs_v = 20
-    length = 1.65
-    rad = 0.52
-    rings = []
-    for i in range(segs_u + 1):
-        u = (i / segs_u) * 2.0 - 1.0
-        x = u * (length * 0.5)
-        bend_y = 0.16 * (1.0 - u * u)
-        pr = rad * math.sqrt(max(0.015, 1.0 - u * u))
-        ring = []
-        for j in range(segs_v + 1):
-            ang = -math.pi * 1.12 + (math.pi * 1.24) * (j / segs_v)
-            ring.append(bm_out.verts.new((x, bend_y + pr * math.cos(ang), pr * math.sin(ang))))
-        rings.append(ring)
-    for i in range(segs_u):
-        for j in range(segs_v):
-            bm_out.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][j + 1], rings[i][j + 1]))
-    bmesh.ops.solidify(bm_out, geom=bm_out.faces[:] + bm_out.edges[:] + bm_out.verts[:], thickness=0.065)
-    add_mesh_obj("MitoOuterMembrane", bm_out, mat_outer)
-
-    # Matrix interior floor
-    bm_mat = bmesh.new()
-    add_uv_sphere(bm_mat, radius=0.38, center=(0, 0.10, -0.10), segs=24, rings=12, scale=(1.88, 0.90, 0.45))
-    add_mesh_obj("MitoMatrix", bm_mat, mat_matrix)
-
-    # Deeply folded 3D lamellar inner membrane cristae baffles (7 crisp serpentine folds!)
-    bm_cr = bmesh.new()
-    for z_layer in (-0.04, 0.08):
-        pts = []
-        folds = 11
-        for k in range(folds * 10 + 1):
-            t = k / float(folds * 10)
-            x = (t * 2.0 - 1.0) * 0.66
-            env = math.sqrt(max(0.04, 1.0 - ((t * 2.0 - 1.0) ** 2)))
-            y = 0.10 + math.sin(t * folds * math.pi) * 0.30 * env
-            z = z_layer + 0.03 * math.cos(t * folds * math.pi)
-            pts.append((x, y, z))
-        add_tube(bm_cr, pts, radius=0.042, segs=8)
-    add_mesh_obj("MitoInnerCristae", bm_cr, mat_inner)
-
-    # Two circular mitochondrial DNA (mtDNA) plasmids resting in the matrix!
-    bm_dna = bmesh.new()
-    add_torus(bm_dna, major_r=0.095, minor_r=0.016, major_segs=18, minor_segs=6, matrix=Matrix.Translation((-0.26, 0.08, 0.14)) @ Euler((0.25, 0.18, 0), "XYZ").to_matrix().to_4x4())
-    add_torus(bm_dna, major_r=0.085, minor_r=0.016, major_segs=18, minor_segs=6, matrix=Matrix.Translation((0.28, 0.12, 0.14)) @ Euler((-0.2, 0.25, 0), "XYZ").to_matrix().to_4x4())
-    add_mesh_obj("MitoCircularDNA", bm_dna, mat_mtdna)
-
-    # Mitoribosomes dotted inside matrix
-    bm_mr = bmesh.new()
-    for mx, my, mz in ((-0.42, 0.12, 0.12), (-0.08, 0.20, 0.14), (0.08, -0.02, 0.13), (0.44, 0.08, 0.12), (-0.15, -0.04, 0.12), (0.20, 0.24, 0.13)):
-        add_icosphere(bm_mr, radius=0.028, center=(mx, my, mz), subdivisions=1)
-    add_mesh_obj("Mitoribosomes", bm_mr, mat_mribo)
-
-    export_glb("mitochondrion_detailed.glb")
-
-
-# ---------------------------------------------------------------------------
-# 6-11. Rough ER, Smooth ER, Golgi, Centrosome, Lysosome, Peroxisome
-# ---------------------------------------------------------------------------
-def build_rough_er():
-    reset_scene()
-    mat_er = make_mat("RoughERCisternae", "#2d9cdb", roughness=0.38, metallic=0.05, emission="#0c4a6e", emission_strength=0.22)
-    mat_rib = make_mat("BoundRibosomes", "#facc15", roughness=0.30, metallic=0.10, emission="#ca8a04", emission_strength=0.34)
-    bm_er = bmesh.new()
-    bm_rib = bmesh.new()
-    layers = [
-        (2.02, 0.62, -1.35, 1.30, -0.08),
-        (2.34, 0.56, -1.15, 1.15, -0.14),
-        (2.66, 0.48, -0.92, 0.96, -0.20),
-    ]
-    for layer_idx, (rad, height, a0, a1, z_mid) in enumerate(layers):
-        segs_a, segs_z = 28, 8
-        grid = []
-        for i in range(segs_a + 1):
-            u = i / segs_a
-            ang = a0 + (a1 - a0) * u
-            wobble = 0.08 * math.sin(u * math.pi * 5.0 + layer_idx)
-            col = []
-            for j in range(segs_z + 1):
-                v = j / segs_z
-                z = z_mid + (v - 0.5) * height + 0.05 * math.sin(u * math.pi * 3.0)
-                r = rad + wobble + 0.04 * math.sin(v * math.pi)
-                col.append(bm_er.verts.new((r * math.cos(ang), r * math.sin(ang), z)))
-            grid.append(col)
-            if i % 2 == 1:
-                for rz_t in (0.24, 0.54, 0.82):
-                    zr = z_mid + (rz_t - 0.5) * height
-                    rr = rad + wobble + 0.095
-                    add_icosphere(bm_rib, radius=0.036, center=(rr * math.cos(ang), rr * math.sin(ang), zr), subdivisions=1)
-        for i in range(segs_a):
-            for j in range(segs_z):
-                bm_er.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
-    bmesh.ops.solidify(bm_er, geom=bm_er.faces[:] + bm_er.edges[:] + bm_er.verts[:], thickness=0.085)
-    add_mesh_obj("RoughERSheets", bm_er, mat_er)
-    add_mesh_obj("RoughERRibosomes", bm_rib, mat_rib)
-    export_glb("rough_er.glb")
-
-
-def build_smooth_er():
-    reset_scene()
-    mat_ser = make_mat("SmoothER", "#38bdf8", roughness=0.34, metallic=0.06, emission="#0284c7", emission_strength=0.24)
-    bm = bmesh.new()
-    branches = [
-        [(0.0, 0.0, 0.0), (0.35, 0.15, 0.08), (0.72, 0.05, -0.04), (1.05, 0.25, 0.06)],
-        [(0.35, 0.15, 0.08), (0.50, 0.52, 0.18), (0.85, 0.68, 0.05)],
-        [(0.35, 0.15, 0.08), (0.48, -0.32, -0.10), (0.90, -0.45, -0.02)],
-        [(0.72, 0.05, -0.04), (0.85, 0.68, 0.05)],
-        [(0.72, 0.05, -0.04), (0.90, -0.45, -0.02)],
-        [(0.0, 0.0, 0.0), (-0.18, 0.42, -0.06), (0.18, 0.68, 0.08), (0.50, 0.52, 0.18)],
-        [(0.0, 0.0, 0.0), (-0.15, -0.38, 0.05), (0.22, -0.60, -0.08), (0.48, -0.32, -0.10)],
-        [(0.50, 0.52, 0.18), (0.42, 0.85, 0.28)],
-        [(0.90, -0.45, -0.02), (1.18, -0.35, 0.14)],
-    ]
-    for pts in branches:
-        add_tube(bm, pts, radius=0.075, segs=10)
-        for p in (pts[0], pts[-1]):
-            add_icosphere(bm, radius=0.095, center=p, subdivisions=2)
-    add_mesh_obj("SmoothERTubules", bm, mat_ser)
-    export_glb("smooth_er.glb")
-
-
-def build_golgi():
-    reset_scene()
-    mat_golgi = make_mat("GolgiCisternae", "#f4a261", roughness=0.34, metallic=0.06, emission="#9a3412", emission_strength=0.24)
-    mat_ves = make_mat("SecretoryVesicles", "#fdba74", roughness=0.28, metallic=0.08, emission="#ea580c", emission_strength=0.34)
-    bm_g = bmesh.new()
-    for s in range(5):
-        y_off = (s - 2.0) * 0.22
-        arc_len = 1.28 - abs(s - 2.0) * 0.15
-        curve = 0.26 + s * 0.04
-        pts = [(((k / 18.0) * 2.0 - 1.0) * arc_len * 0.55,
-                y_off + curve * (1.0 - (((k / 18.0) * 2.0 - 1.0) ** 2)),
-                0.05 * math.sin(((k / 18.0) * 2.0 - 1.0) * math.pi)) for k in range(19)]
-        add_tube(bm_g, pts, radius=0.068, segs=10, radius_fn=lambda u: 0.062 + 0.042 * (abs(u * 2.0 - 1.0) ** 3))
-    add_mesh_obj("GolgiStack", bm_g, mat_golgi)
-    bm_v = bmesh.new()
-    for vx, vy, vz, vr in ((0.84, 0.06, 0.08, 0.10), (0.95, 0.34, -0.05, 0.085), (-0.82, 0.14, 0.06, 0.095),
-                           (-0.74, -0.26, -0.04, 0.08), (0.32, 0.82, 0.12, 0.11), (-0.24, 0.88, -0.06, 0.09), (0.08, 1.08, 0.04, 0.105)):
-        add_icosphere(bm_v, radius=vr, center=(vx, vy, vz), subdivisions=2)
-    add_mesh_obj("GolgiVesicles", bm_v, mat_ves)
-    export_glb("golgi_apparatus.glb")
-
-
-def build_centrosome():
-    reset_scene()
-    mat_cen = make_mat("CentrioleBlades", "#4ade80", roughness=0.30, metallic=0.14, emission="#15803d", emission_strength=0.32)
-    bm = bmesh.new()
-    def add_centriole(center, rot_euler):
-        base_m = Matrix.Translation(center) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
-        for i in range(9):
-            a = 2.0 * math.pi * i / 9.0
-            for t in (-1, 0, 1):
-                r = 0.21 + t * 0.032
-                ang = a + t * 0.12
-                m = base_m @ Matrix.Translation((r * math.cos(ang), r * math.sin(ang), 0.0))
-                bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=0.028, radius2=0.028, depth=0.62, matrix=m)
-    add_centriole((-0.24, 0.0, 0.0), (0.0, 0.0, 0.0))
-    add_centriole((0.28, 0.10, 0.04), (math.pi / 2.0, 0.25, 0.4))
-    add_mesh_obj("CentrosomePair", bm, mat_cen)
-    export_glb("centrosome.glb")
-
-
-def build_lysosome():
-    reset_scene()
-    mat_body = make_mat("LysosomeBody", "#fb7185", roughness=0.36, metallic=0.06, emission="#9f1239", emission_strength=0.26)
-    mat_band = make_mat("LysosomeBand", "#fda4af", roughness=0.28, metallic=0.12, emission="#e11d48", emission_strength=0.34)
-    bm = bmesh.new()
-    add_icosphere(bm, radius=0.30, subdivisions=3)
-    add_mesh_obj("LysosomeSphere", bm, mat_body)
-    bm_b = bmesh.new()
-    add_torus(bm_b, major_r=0.30, minor_r=0.032, major_segs=20, minor_segs=8)
-    for ang in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
-        add_icosphere(bm_b, radius=0.055, center=(0.28 * math.cos(ang), 0.28 * math.sin(ang), 0.14), subdivisions=1)
-        add_icosphere(bm_b, radius=0.055, center=(0.28 * math.cos(ang + 0.78), 0.28 * math.sin(ang + 0.78), -0.14), subdivisions=1)
-    add_mesh_obj("LysosomeStuds", bm_b, mat_band)
-    export_glb("lysosome.glb")
-
-
-def build_peroxisome():
-    reset_scene()
-    mat_core = make_mat("PeroxisomeCrystal", "#2dd4bf", roughness=0.24, metallic=0.16, emission="#0f766e", emission_strength=0.38)
-    mat_ring = make_mat("PeroxisomeRing", "#99f6e4", roughness=0.30, metallic=0.10, emission="#14b8a6", emission_strength=0.26)
-    bm_c = bmesh.new()
-    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.27)
-    add_mesh_obj("PeroxisomeCrystalCore", bm_c, mat_core, smooth=False)
-    bm_r = bmesh.new()
-    add_torus(bm_r, major_r=0.29, minor_r=0.026, major_segs=6, minor_segs=8, matrix=Euler((0.45, 0.35, 0), "XYZ").to_matrix().to_4x4())
-    add_torus(bm_r, major_r=0.29, minor_r=0.026, major_segs=6, minor_segs=8, matrix=Euler((-0.45, 0.35, 1.05), "XYZ").to_matrix().to_4x4())
-    add_mesh_obj("PeroxisomeHexRings", bm_r, mat_ring, smooth=True)
-    export_glb("peroxisome.glb")
-
-
-# ---------------------------------------------------------------------------
-# 12. Helical Virus (Tobacco Mosaic Virus — coiled capsid + exposed spiral RNA)
-# ---------------------------------------------------------------------------
-def build_virus_helical():
-    reset_scene()
-    mat_cap = make_mat("HelicalCapsid", "#f59e0b", roughness=0.34, metallic=0.08, emission="#b45309", emission_strength=0.28)
-    mat_rna = make_mat("HelicalRNA", "#fde047", roughness=0.22, metallic=0.10, emission="#eab308", emission_strength=0.65)
-
-    # Stacked helical protein capsomeres forming a slinky-like hollow cylinder
-    bm_c = bmesh.new()
-    turns = 6
-    per_turn = 14
-    for i in range(turns * per_turn):
-        t = i / float(per_turn)
-        a = t * 2.0 * math.pi
-        z = -0.34 + t * 0.085
-        r = 0.24
-        pos = Vector((r * math.cos(a), r * math.sin(a), z))
-        m = Matrix.Translation(pos) @ Euler((0, 0, a), "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((1.45, 0.72, 0.65, 1.0))
-        bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.062, matrix=m)
-    add_mesh_obj("HelicalCapsidSubunits", bm_c, mat_cap)
-
-    # Exposed golden spiral RNA strand emerging proudly from the top!
-    bm_r = bmesh.new()
-    pts = []
-    for k in range(72):
-        t = k / 71.0
-        a = t * 2.0 * math.pi * 4.5
-        z = -0.26 + t * 0.82
-        r = 0.135
-        pts.append((r * math.cos(a), r * math.sin(a), z))
-    add_tube(bm_r, pts, radius=0.022, segs=8)
-    add_mesh_obj("HelicalRNACore", bm_r, mat_rna)
-    export_glb("virus_helical.glb")
-
-
-# ---------------------------------------------------------------------------
-# 13 & 16. Polyhedral Virus (Adenovirus — 20-faced icosahedron + corner spikes + DNA)
-# ---------------------------------------------------------------------------
-def build_virus_polyhedral():
-    reset_scene()
-    mat_cap = make_mat("PolyhedralCapsid", "#4ade80", roughness=0.30, metallic=0.12, emission="#15803d", emission_strength=0.32)
-    mat_spike = make_mat("PolyhedralFibreSpikes", "#bef264", roughness=0.26, metallic=0.14, emission="#65a30d", emission_strength=0.45)
-    mat_dna = make_mat("PolyhedralDNA", "#fbbf24", roughness=0.24, metallic=0.08, emission="#d97706", emission_strength=0.65)
-
-    # Crisp 20-faced icosahedral capsid (flat-shaded so all 20 triangular faces read unmistakably!)
-    bm_c = bmesh.new()
-    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.30)
-    verts_12 = [v.co.copy() for v in bm_c.verts]
-    add_mesh_obj("IcosahedralCapsid", bm_c, mat_cap, smooth=False)
-
-    # 12 Adenovirus penton fibre spikes projecting from each of the 12 icosahedron vertices
-    bm_s = bmesh.new()
-    for vco in verts_12:
-        normal = vco.normalized()
-        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(normal * 0.30) @ rot_q.to_matrix().to_4x4()
-        bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=8, radius1=0.018, radius2=0.018, depth=0.18, matrix=m @ Matrix.Translation((0, 0, 0.08)))
-        bmesh.ops.create_icosphere(bm_s, subdivisions=1, radius=0.048, matrix=m @ Matrix.Translation((0, 0, 0.18)))
-    add_mesh_obj("AdenovirusSpikes", bm_s, mat_spike)
-
-    # Glowing coiled DNA core peeking through a sculpted front window ring
-    bm_d = bmesh.new()
-    pts = []
-    for k in range(44):
-        t = k / 43.0
-        a = t * 2.0 * math.pi * 3.2
-        r = 0.12 * math.sin(t * math.pi)
-        pts.append((r * math.cos(a), -0.18 + 0.06 * math.sin(a * 2), (t - 0.5) * 0.24))
-    add_tube(bm_d, pts, radius=0.020, segs=6)
-    add_mesh_obj("AdenovirusDNA", bm_d, mat_dna)
-    export_glb("virus_polyhedral.glb")
-
-    # Also export the clean bare Adenovirus capsid (post-endosomal-escape, keeping its unmistakable green 20-faced icosahedron!)
-    reset_scene()
-    mat_cap2 = make_mat("AdenoCapsidBare", "#4ade80", roughness=0.28, metallic=0.14, emission="#16a34a", emission_strength=0.40)
-    mat_dna2 = make_mat("AdenoDNAGlow", "#fde047", roughness=0.22, metallic=0.08, emission="#eab308", emission_strength=0.75)
-    bm_b = bmesh.new()
-    bmesh.ops.create_icosphere(bm_b, subdivisions=1, radius=0.26)
-    add_mesh_obj("AdenoBareCapsid", bm_b, mat_cap2, smooth=False)
-    bm_g = bmesh.new()
-    add_icosphere(bm_g, radius=0.16, subdivisions=2)
-    add_mesh_obj("AdenoCoreGlow", bm_g, mat_dna2)
-    export_glb("virus_capsid_adeno.glb")
-
-
-# ---------------------------------------------------------------------------
-# 14. Spherical Enveloped Virus (Coronavirus-style — spiked envelope + internal helical RNA)
-# ---------------------------------------------------------------------------
-def build_virus_spherical():
-    reset_scene()
-    mat_env = make_mat("SphericalEnvelope", "#38bdf8", roughness=0.32, metallic=0.10, emission="#0369a1", emission_strength=0.32)
-    mat_spike = make_mat("SphericalSpikes", "#fb7185", roughness=0.26, metallic=0.12, emission="#e11d48", emission_strength=0.46)
-    mat_rna = make_mat("SphericalHelicalRNA", "#fde047", roughness=0.24, metallic=0.06, emission="#eab308", emission_strength=0.68)
-
-    # Enveloped sphere with a clean front cutaway window revealing the helical nucleocapsid inside!
-    bm_e = bmesh.new()
-    bmesh.ops.create_uvsphere(bm_e, u_segments=28, v_segments=18, radius=0.28)
-    # Remove front-facing faces (-Y in Blender -> +Z in glTF) to create a clean cutaway window
-    to_del = [f for f in bm_e.faces if f.calc_center_median().y < -0.17]
-    bmesh.ops.delete(bm_e, geom=to_del, context="FACES")
-    bmesh.ops.solidify(bm_e, geom=bm_e.faces[:] + bm_e.edges[:] + bm_e.verts[:], thickness=0.035)
-    add_mesh_obj("SphericalEnvelopeShell", bm_e, mat_env)
-
-    # 22 club-shaped trimeric glycoprotein spikes around the envelope (skipping cutaway window)
-    bm_s = bmesh.new()
-    n_spikes = 26
-    golden = math.pi * (3.0 - math.sqrt(5.0))
-    for i in range(n_spikes):
-        y = 1.0 - (i / float(n_spikes - 1)) * 2.0
-        r_xy = math.sqrt(max(0.0, 1.0 - y * y))
-        theta = golden * i
-        normal = Vector((math.cos(theta) * r_xy, math.sin(theta) * r_xy, y)).normalized()
-        if normal.y < -0.62:
-            continue
-        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
-        m = Matrix.Translation(normal * 0.28) @ rot_q.to_matrix().to_4x4()
-        bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=8, radius1=0.018, radius2=0.028, depth=0.14, matrix=m @ Matrix.Translation((0, 0, 0.06)))
-        for k in range(3):
-            a = 2.0 * math.pi * k / 3.0
-            bmesh.ops.create_icosphere(bm_s, subdivisions=1, radius=0.034, matrix=m @ Matrix.Translation((0.028 * math.cos(a), 0.028 * math.sin(a), 0.14)))
-    add_mesh_obj("SphericalGlycoproteinSpikes", bm_s, mat_spike)
-
-    # Internal coiled helical nucleocapsid RNA visible inside the cutaway window!
-    bm_r = bmesh.new()
-    pts = []
-    for k in range(56):
-        t = k / 55.0
-        a = t * 2.0 * math.pi * 3.8
-        r = 0.13 * math.sin(t * math.pi)
-        pts.append((r * math.cos(a), r * math.sin(a) * 0.65, (t - 0.5) * 0.34))
-    add_tube(bm_r, pts, radius=0.024, segs=7)
-    add_mesh_obj("InternalHelicalRNA", bm_r, mat_rna)
-    export_glb("virus_spherical.glb")
-
-
-# ---------------------------------------------------------------------------
-# 15. Complex Virus (Bacteriophage — lunar lander head, coiled tail sheath, 6 jointed legs)
-# ---------------------------------------------------------------------------
-def build_virus_complex():
-    reset_scene()
-    mat_head = make_mat("PhageHead", "#fb7185", roughness=0.28, metallic=0.16, emission="#be123c", emission_strength=0.36)
-    mat_sheath = make_mat("PhageTailSheath", "#f97316", roughness=0.32, metallic=0.14, emission="#c2410c", emission_strength=0.30)
-    mat_legs = make_mat("PhageTailFibres", "#fda4af", roughness=0.28, metallic=0.18, emission="#9f1239", emission_strength=0.26)
-    mat_dna = make_mat("PhageDNA", "#fde047", roughness=0.24, metallic=0.08, emission="#eab308", emission_strength=0.68)
-
-    # Elongated icosahedral DNA Head at top (z = +0.34)
-    bm_h = bmesh.new()
-    m_head = Matrix.Translation((0, 0, 0.34)) @ Matrix.Diagonal((1.0, 1.0, 1.28, 1.0))
-    bmesh.ops.create_icosphere(bm_h, subdivisions=1, radius=0.22, matrix=m_head)
-    add_mesh_obj("PhageHeadCapsid", bm_h, mat_head, smooth=False)
-
-    # Glowing DNA inside head
-    bm_d = bmesh.new()
-    add_icosphere(bm_d, radius=0.13, center=(0, 0, 0.34), subdivisions=2)
-    add_mesh_obj("PhageDNACore", bm_d, mat_dna)
-
-    # Collar + Coiled Helical Tail Sheath (z = +0.08 down to -0.32) + Hexagonal Baseplate
-    bm_s = bmesh.new()
-    # Central hollow injection tube
-    bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=10, radius1=0.042, radius2=0.042, depth=0.46, matrix=Matrix.Translation((0, 0, -0.10)))
-    # Stacked helical sheath rings (gives unmistakable spring-like look!)
-    for r_idx in range(8):
-        zr = 0.05 - r_idx * 0.048
-        add_torus(bm_s, major_r=0.075, minor_r=0.024, major_segs=14, minor_segs=6, matrix=Matrix.Translation((0, 0, zr)))
-    # Hexagonal baseplate + pins at z = -0.34
-    bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=6, radius1=0.15, radius2=0.11, depth=0.06, matrix=Matrix.Translation((0, 0, -0.34)))
-    add_mesh_obj("PhageTailSheath", bm_s, mat_sheath)
-
-    # 6 Jointed Spider-like Tail Fibres (lunar lander legs!)
-    bm_l = bmesh.new()
-    for k in range(6):
-        a = k * (2.0 * math.pi / 6.0)
-        ca, sa = math.cos(a), math.sin(a)
-        pts = [
-            (0.12 * ca, 0.12 * sa, -0.34),
-            (0.32 * ca, 0.32 * sa, -0.18),
-            (0.42 * ca, 0.42 * sa, -0.58),
-        ]
-        add_tube(bm_l, pts, radius=0.016, segs=6)
-    add_mesh_obj("PhageTailFibres", bm_l, mat_legs)
-    export_glb("virus_complex.glb")
-
-
-
-
-# ---------------------------------------------------------------------------
 # Precision Structural Biology Sweep & Rod Helpers (sleek, seamless, zero-bloat)
 # ---------------------------------------------------------------------------
 def _catmull_rom(pts, steps=4):
@@ -899,6 +338,603 @@ def add_rod(bm, p0, p1, r0, r1=None, segs=10):
         depth=dist,
         matrix=m,
     )
+
+
+# ---------------------------------------------------------------------------
+# 1. Plasma Membrane with Sleek Phospholipid Bilayer, Multi-Helix Channels & Receptors
+# ---------------------------------------------------------------------------
+def build_plasma_membrane_cutaway():
+    reset_scene()
+    mat_outer = make_mat("MembraneBody", "#1d5c7a", roughness=0.40, metallic=0.06, emission="#0d3144", emission_strength=0.18)
+    mat_heads = make_mat("HydrophilicHeads", "#5eead4", roughness=0.24, metallic=0.12, emission="#14b8a6", emission_strength=0.44)
+    mat_tails = make_mat("HydrophobicTails", "#fbbf24", roughness=0.34, metallic=0.06, emission="#b45309", emission_strength=0.30)
+    mat_chol = make_mat("CholesterolStruts", "#f472b6", roughness=0.30, metallic=0.10, emission="#be185d", emission_strength=0.30)
+    mat_channel = make_mat("TransmembraneChannel", "#818cf8", roughness=0.24, metallic=0.16, emission="#4f46e5", emission_strength=0.38)
+    mat_receptor = make_mat("GlycoproteinReceptor", "#38bdf8", roughness=0.24, metallic=0.14, emission="#0284c7", emission_strength=0.48)
+
+    # Exact outer/inner bowl radii preserved (5.05 / 4.65)
+    bm_bowl = make_shell_bowl(radius_out=5.05, radius_in=4.65, z_cut=0.14, segs=64, rings=22, invert=False)
+    add_mesh_obj("PlasmaMembraneBowl", bm_bowl, mat_outer)
+
+    bm_heads = bmesh.new()
+    bm_tails = bmesh.new()
+    bm_chol = bmesh.new()
+
+    num_lipids = 104
+    z_rim = 0.16
+    for i in range(num_lipids):
+        a = 2.0 * math.pi * i / num_lipids
+        if any(abs((a - ca + math.pi) % (2 * math.pi) - math.pi) < 0.085 for ca in (-1.25, 0.45, 2.35)):
+            continue
+        ca, sa = math.cos(a), math.sin(a)
+        # Sleek smaller hydrophilic phosphate heads (0.044 vs old 0.068)
+        for z_off in (0.0, 0.095):
+            add_icosphere(bm_heads, radius=0.044, center=(5.04 * ca, 5.04 * sa, z_rim + z_off), subdivisions=1)
+            add_icosphere(bm_heads, radius=0.044, center=(4.66 * ca, 4.66 * sa, z_rim + z_off), subdivisions=1)
+
+        # Delicate wavy twin hydrophobic fatty-acid tails pointing inward
+        for side_r, dir_r in ((4.99, -1.0), (4.71, 1.0)):
+            for t_off in (-0.020, 0.020):
+                a_t = a + t_off * 0.26
+                ct, st = math.cos(a_t), math.sin(a_t)
+                r0 = side_r
+                r1 = side_r + dir_r * 0.055
+                r2 = side_r + dir_r * 0.118
+                pts = [
+                    (r0 * ct, r0 * st, z_rim + 0.048),
+                    (r1 * ct + (-st) * 0.016, r1 * st + ct * 0.016, z_rim + 0.036),
+                    (r2 * ct, r2 * st, z_rim + 0.048),
+                ]
+                add_sleek_sweep(bm_tails, pts, 0.0095, segs=6, cap=False)
+
+        # Refined cholesterol steroid ring struts wedged between tails
+        if i % 6 == 0:
+            r_mid = 4.85
+            m = Matrix.Translation((r_mid * ca, r_mid * sa, z_rim + 0.048)) @ Euler((0, 0, a), "XYZ").to_matrix().to_4x4()
+            bmesh.ops.create_cube(bm_chol, size=0.065, matrix=m @ Matrix.Diagonal((1.35, 0.34, 0.95, 1.0)))
+
+    add_mesh_obj("HydrophilicPhosphateHeads", bm_heads, mat_heads)
+    add_mesh_obj("HydrophobicFattyAcidTails", bm_tails, mat_tails)
+    add_mesh_obj("CholesterolMolecules", bm_chol, mat_chol)
+
+    # Multi-helix Transmembrane Protein Channels with clear open central pore
+    bm_chan = bmesh.new()
+    for a in (-1.25, 0.45, 2.35):
+        pos = Vector((4.85 * math.cos(a), 4.85 * math.sin(a), z_rim + 0.05))
+        normal = Vector((math.cos(a), math.sin(a), 0.0)).normalized()
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
+        for k in range(6):
+            ka = 2.0 * math.pi * k / 6.0
+            pillar_m = m @ Matrix.Translation((0.155 * math.cos(ka), 0.155 * math.sin(ka), 0.0))
+            bmesh.ops.create_cone(bm_chan, cap_ends=True, cap_tris=False, segments=10, radius1=0.036, radius2=0.036, depth=0.62, matrix=pillar_m)
+        add_torus(bm_chan, major_r=0.165, minor_r=0.022, major_segs=20, minor_segs=8, matrix=m @ Matrix.Translation((0, 0, 0.28)))
+        add_torus(bm_chan, major_r=0.165, minor_r=0.022, major_segs=20, minor_segs=8, matrix=m @ Matrix.Translation((0, 0, -0.28)))
+    add_mesh_obj("TransmembraneChannels", bm_chan, mat_channel)
+
+    # Sleek branched Y-shaped Glycoprotein Receptors with carbohydrate tips
+    bm_rec = bmesh.new()
+    for a, elev, scale_r in ((0.0, 0.02, 1.35), (-0.85, 0.02, 1.0), (1.45, -0.04, 0.95), (3.1, -0.05, 0.95)):
+        r = 5.06
+        pos = Vector((r * math.cos(elev) * math.cos(a), r * math.cos(elev) * math.sin(a), r * math.sin(elev) + 0.14))
+        normal = Vector((math.cos(a), math.sin(a), 0.08)).normalized()
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
+        bmesh.ops.create_cone(bm_rec, cap_ends=True, cap_tris=False, segments=10, radius1=0.028 * scale_r, radius2=0.034 * scale_r, depth=0.34 * scale_r, matrix=m @ Matrix.Translation((0, 0, 0.15 * scale_r)))
+        for sign in (-1, 1):
+            arm_m = m @ Matrix.Translation((0, 0, 0.30 * scale_r)) @ Euler((0, sign * 0.50, 0), "XYZ").to_matrix().to_4x4()
+            bmesh.ops.create_cone(bm_rec, cap_ends=True, cap_tris=False, segments=10, radius1=0.022 * scale_r, radius2=0.018 * scale_r, depth=0.25 * scale_r, matrix=arm_m @ Matrix.Translation((0, 0, 0.125 * scale_r)))
+            tip = (arm_m @ Vector((0, 0, 0.255 * scale_r)))
+            add_icosphere(bm_rec, radius=0.032 * scale_r, center=tip, subdivisions=1)
+    add_mesh_obj("GlycoproteinReceptors", bm_rec, mat_receptor)
+
+    export_glb("plasma_membrane_cutaway.glb")
+
+
+# ---------------------------------------------------------------------------
+# 2. Plasma Membrane Translucent Upper Dome
+# ---------------------------------------------------------------------------
+def build_plasma_membrane_shell():
+    reset_scene()
+    mat_dome = make_mat("MembraneDome", "#38bdf8", roughness=0.20, metallic=0.05, emission="#0c4a6e", emission_strength=0.14, alpha=0.22)
+    bm = make_shell_bowl(radius_out=5.06, radius_in=4.98, z_cut=0.14, segs=48, rings=16, invert=True)
+    add_mesh_obj("PlasmaMembraneDome", bm, mat_dome)
+    export_glb("plasma_membrane_shell.glb")
+
+
+# ---------------------------------------------------------------------------
+# 3 & 4. Continuous Transparent-on-Approach Nuclear Envelope + Fine Interior
+# ---------------------------------------------------------------------------
+def build_nucleus():
+    reset_scene()
+    mat_env = make_mat("NuclearEnvelope", "#6d5bd0", roughness=0.30, metallic=0.08, emission="#3b2c91", emission_strength=0.30, alpha=0.92)
+    mat_pore = make_mat("NuclearPoreComplex", "#ddd6fe", roughness=0.24, metallic=0.14, emission="#a78bfa", emission_strength=0.44, alpha=0.98)
+
+    # Exact 1.68 radius preserved
+    bm_env = bmesh.new()
+    bmesh.ops.create_uvsphere(bm_env, u_segments=44, v_segments=26, radius=1.68)
+    add_mesh_obj("NuclearEnvelopeOuter", bm_env, mat_env)
+
+    # Sleek, low-profile octagonal pore collars so v4 8-fold NPC models mount cleanly without double-thick clashing
+    bm_pores = bmesh.new()
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    n_pores = 38
+    for i in range(n_pores):
+        y = 1.0 - (i / float(n_pores - 1)) * 2.0
+        r_xy = math.sqrt(max(0.0, 1.0 - y * y))
+        theta = golden * i
+        normal = Vector((math.cos(theta) * r_xy, math.sin(theta) * r_xy, y)).normalized()
+        pos = normal * 1.685
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(pos) @ rot_q.to_matrix().to_4x4()
+        add_torus(bm_pores, major_r=0.115, minor_r=0.018, major_segs=8, minor_segs=6, matrix=m)
+    m_dock = Matrix.Translation((1.69, 0.0, 0.0)) @ Vector((0, 0, 1)).rotation_difference(Vector((1, 0, 0))).to_matrix().to_4x4()
+    add_torus(bm_pores, major_r=0.140, minor_r=0.022, major_segs=8, minor_segs=6, matrix=m_dock)
+    add_mesh_obj("NuclearPoreComplexes", bm_pores, mat_pore)
+    export_glb("nucleus_envelope.glb")
+
+    # Nuclear Interior: Sculpted Nucleolus, sleek Heterochromatin plaques, delicate coiled Euchromatin threads
+    reset_scene()
+    mat_nucleolus = make_mat("Nucleolus", "#f472b6", roughness=0.30, metallic=0.06, emission="#db2777", emission_strength=0.45)
+    mat_hetero = make_mat("Heterochromatin", "#7c3aed", roughness=0.42, metallic=0.04, emission="#4c1d95", emission_strength=0.25)
+    mat_eu = make_mat("Euchromatin", "#c4b5fd", roughness=0.34, metallic=0.06, emission="#8b5cf6", emission_strength=0.34)
+
+    bm_nuc = bmesh.new()
+    add_icosphere(bm_nuc, radius=0.36, center=(-0.48, 0.42, -0.32), subdivisions=3)
+    for dx, dy, dz, r_f in ((0.18, 0.14, 0.10, 0.14), (-0.16, -0.12, 0.14, 0.13), (0.08, -0.18, -0.12, 0.12)):
+        add_icosphere(bm_nuc, radius=r_f, center=(-0.48 + dx, 0.42 + dy, -0.32 + dz), subdivisions=2)
+    add_mesh_obj("Nucleolus", bm_nuc, mat_nucleolus)
+
+    bm_het = bmesh.new()
+    for a in (0.6, 1.8, 3.0, 4.2, 5.4):
+        cx, cy = 1.32 * math.cos(a), 1.32 * math.sin(a)
+        add_icosphere(bm_het, radius=0.16, center=(cx, cy, -0.45), subdivisions=2, scale=(1.25, 0.65, 0.42))
+        add_icosphere(bm_het, radius=0.13, center=(cx * 0.94, cy * 0.94, 0.48), subdivisions=2, scale=(1.15, 0.60, 0.38))
+    add_mesh_obj("HeterochromatinClumps", bm_het, mat_hetero)
+
+    # Fine delicate coiled euchromatin chromatin threads (r = 0.012 vs old 0.028!)
+    bm_eu = bmesh.new()
+    for s in range(6):
+        pts = []
+        base_a = s * (2.0 * math.pi / 6.0)
+        for k in range(36):
+            t = k / 35.0
+            ang = base_a + t * 3.8
+            rad = 0.64 + 0.48 * math.sin(t * math.pi) + 0.04 * math.cos(t * 14.0)
+            z = -0.78 + 1.38 * t + 0.12 * math.sin(t * 9.0 + s)
+            pts.append((rad * math.cos(ang), rad * math.sin(ang), z))
+        add_sleek_sweep(bm_eu, pts, 0.012, segs=8, cap=True)
+    add_mesh_obj("EuchromatinFibres", bm_eu, mat_eu)
+    export_glb("nucleus_interior.glb")
+
+
+# ---------------------------------------------------------------------------
+# 5. High-Detail Living Mitochondrion (Thin Cutaway Walls, Crisp Cristae, Fine mtDNA)
+# ---------------------------------------------------------------------------
+def build_mitochondrion_detailed():
+    reset_scene()
+    mat_outer = make_mat("MitoOuter", "#c2410c", roughness=0.32, metallic=0.08, emission="#7c2d12", emission_strength=0.22)
+    mat_inner = make_mat("MitoInnerCristae", "#f59e0b", roughness=0.26, metallic=0.10, emission="#d97706", emission_strength=0.38)
+    mat_matrix = make_mat("MitoMatrix", "#fbbf24", roughness=0.40, metallic=0.04, emission="#92400e", emission_strength=0.24)
+    mat_mtdna = make_mat("MitoDNA", "#63d2c6", roughness=0.22, metallic=0.14, emission="#14b8a6", emission_strength=0.60)
+    mat_mribo = make_mat("Mitoribosomes", "#fef08a", roughness=0.28, metallic=0.08, emission="#eab308", emission_strength=0.45)
+
+    # Exact outer capsule dimensions preserved (length=1.65, rad=0.52) with crisp thinner wall (0.032 vs 0.065)
+    bm_out = bmesh.new()
+    segs_u, segs_v = 44, 22
+    length, rad = 1.65, 0.52
+    rings = []
+    for i in range(segs_u + 1):
+        u = (i / segs_u) * 2.0 - 1.0
+        x = u * (length * 0.5)
+        bend_y = 0.16 * (1.0 - u * u)
+        pr = rad * math.sqrt(max(0.015, 1.0 - u * u))
+        ring = []
+        for j in range(segs_v + 1):
+            ang = -math.pi * 1.12 + (math.pi * 1.24) * (j / segs_v)
+            ring.append(bm_out.verts.new((x, bend_y + pr * math.cos(ang), pr * math.sin(ang))))
+        rings.append(ring)
+    for i in range(segs_u):
+        for j in range(segs_v):
+            bm_out.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][j + 1], rings[i][j + 1]))
+    bmesh.ops.solidify(bm_out, geom=bm_out.faces[:] + bm_out.edges[:] + bm_out.verts[:], thickness=0.032)
+    add_mesh_obj("MitoOuterMembrane", bm_out, mat_outer)
+
+    # Sleek lower matrix floor leaving deep visible intermembrane space around cristae
+    bm_mat = bmesh.new()
+    add_uv_sphere(bm_mat, radius=0.36, center=(0, 0.10, -0.13), segs=24, rings=12, scale=(1.86, 0.86, 0.36))
+    add_mesh_obj("MitoMatrix", bm_mat, mat_matrix)
+
+    # Sleek thin serpentine inner membrane cristae lamellae (half the old tube bloat!)
+    bm_cr = bmesh.new()
+    for z_layer in (-0.05, 0.06):
+        pts = []
+        folds = 11
+        for k in range(folds * 12 + 1):
+            t = k / float(folds * 12)
+            x = (t * 2.0 - 1.0) * 0.67
+            env = math.sqrt(max(0.04, 1.0 - ((t * 2.0 - 1.0) ** 2)))
+            y = 0.10 + math.sin(t * folds * math.pi) * 0.31 * env
+            z = z_layer + 0.022 * math.cos(t * folds * math.pi)
+            pts.append((x, y, z))
+        add_sleek_sweep(bm_cr, pts, 0.021, segs=10, cap=True, oval_ratio=0.62)
+    add_mesh_obj("MitoInnerCristae", bm_cr, mat_inner)
+
+    # Delicate circular mitochondrial DNA (mtDNA) double-rings
+    bm_dna = bmesh.new()
+    for pos, rot, mr in (((-0.26, 0.08, 0.13), (0.25, 0.18, 0), 0.095), ((0.28, 0.12, 0.13), (-0.2, 0.25, 0), 0.085)):
+        m = Matrix.Translation(pos) @ Euler(rot, "XYZ").to_matrix().to_4x4()
+        add_torus(bm_dna, major_r=mr, minor_r=0.0085, major_segs=26, minor_segs=8, matrix=m)
+        add_torus(bm_dna, major_r=mr * 0.84, minor_r=0.0065, major_segs=24, minor_segs=6, matrix=m @ Matrix.Translation((0, 0, 0.006)))
+    add_mesh_obj("MitoCircularDNA", bm_dna, mat_mtdna)
+
+    # Crisp tiny mitoribosomes dotted inside matrix
+    bm_mr = bmesh.new()
+    for mx, my, mz in ((-0.44, 0.12, 0.11), (-0.12, 0.20, 0.13), (0.08, -0.02, 0.12), (0.44, 0.08, 0.11), (-0.18, -0.04, 0.11), (0.20, 0.24, 0.12), (0.02, 0.14, 0.12), (-0.34, 0.18, 0.11)):
+        add_icosphere(bm_mr, radius=0.015, center=(mx, my, mz), subdivisions=1)
+    add_mesh_obj("Mitoribosomes", bm_mr, mat_mribo)
+    export_glb("mitochondrion_detailed.glb")
+
+
+# ---------------------------------------------------------------------------
+# 6-11. Sleek Rough ER, Smooth ER, Golgi, 9-Triplet Centrosome, Lysosome, Peroxisome
+# ---------------------------------------------------------------------------
+def build_rough_er():
+    reset_scene()
+    mat_er = make_mat("RoughERCisternae", "#2d9cdb", roughness=0.34, metallic=0.06, emission="#0c4a6e", emission_strength=0.22)
+    mat_rib = make_mat("BoundRibosomes", "#facc15", roughness=0.28, metallic=0.10, emission="#ca8a04", emission_strength=0.36)
+    bm_er = bmesh.new()
+    bm_rib = bmesh.new()
+    layers = [
+        (2.02, 0.62, -1.35, 1.30, -0.08),
+        (2.34, 0.56, -1.15, 1.15, -0.14),
+        (2.66, 0.48, -0.92, 0.96, -0.20),
+    ]
+    for layer_idx, (rad, height, a0, a1, z_mid) in enumerate(layers):
+        segs_a, segs_z = 34, 10
+        grid = []
+        for i in range(segs_a + 1):
+            u = i / segs_a
+            ang = a0 + (a1 - a0) * u
+            wobble = 0.065 * math.sin(u * math.pi * 5.0 + layer_idx)
+            col = []
+            for j in range(segs_z + 1):
+                v = j / segs_z
+                z = z_mid + (v - 0.5) * height + 0.045 * math.sin(u * math.pi * 3.0)
+                r = rad + wobble + 0.032 * math.sin(v * math.pi)
+                col.append(bm_er.verts.new((r * math.cos(ang), r * math.sin(ang), z)))
+            grid.append(col)
+            if i % 2 == 1:
+                for rz_t in (0.20, 0.44, 0.68, 0.88):
+                    zr = z_mid + (rz_t - 0.5) * height
+                    rr = rad + wobble + 0.056
+                    add_icosphere(bm_rib, radius=0.020, center=(rr * math.cos(ang), rr * math.sin(ang), zr), subdivisions=1)
+        for i in range(segs_a):
+            for j in range(segs_z):
+                bm_er.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+    # Half the old sheet thickness (0.040 vs 0.085) for razor-crisp cisternal lamellae
+    bmesh.ops.solidify(bm_er, geom=bm_er.faces[:] + bm_er.edges[:] + bm_er.verts[:], thickness=0.040)
+    add_mesh_obj("RoughERSheets", bm_er, mat_er)
+    add_mesh_obj("RoughERRibosomes", bm_rib, mat_rib)
+    export_glb("rough_er.glb")
+
+
+def build_smooth_er():
+    reset_scene()
+    mat_ser = make_mat("SmoothER", "#38bdf8", roughness=0.30, metallic=0.08, emission="#0284c7", emission_strength=0.26)
+    bm = bmesh.new()
+    branches = [
+        [(0.0, 0.0, 0.0), (0.35, 0.15, 0.08), (0.72, 0.05, -0.04), (1.05, 0.25, 0.06)],
+        [(0.35, 0.15, 0.08), (0.50, 0.52, 0.18), (0.85, 0.68, 0.05)],
+        [(0.35, 0.15, 0.08), (0.48, -0.32, -0.10), (0.90, -0.45, -0.02)],
+        [(0.72, 0.05, -0.04), (0.82, 0.36, 0.04), (0.85, 0.68, 0.05)],
+        [(0.72, 0.05, -0.04), (0.84, -0.22, -0.04), (0.90, -0.45, -0.02)],
+        [(0.0, 0.0, 0.0), (-0.18, 0.42, -0.06), (0.18, 0.68, 0.08), (0.50, 0.52, 0.18)],
+        [(0.0, 0.0, 0.0), (-0.15, -0.38, 0.05), (0.22, -0.60, -0.08), (0.48, -0.32, -0.10)],
+        [(0.50, 0.52, 0.18), (0.44, 0.72, 0.24), (0.42, 0.88, 0.30)],
+        [(0.90, -0.45, -0.02), (1.06, -0.40, 0.08), (1.20, -0.32, 0.16)],
+        [(0.18, 0.68, 0.08), (0.52, 0.76, 0.14), (0.85, 0.68, 0.05)],
+        [(0.22, -0.60, -0.08), (0.58, -0.56, -0.06), (0.90, -0.45, -0.02)],
+    ]
+    for pts in branches:
+        add_sleek_sweep(bm, pts, 0.040, segs=12, cap=True, smooth_steps=3)
+    add_mesh_obj("SmoothERTubules", bm, mat_ser)
+    export_glb("smooth_er.glb")
+
+
+def build_golgi():
+    reset_scene()
+    mat_golgi = make_mat("GolgiCisternae", "#f4a261", roughness=0.30, metallic=0.08, emission="#9a3412", emission_strength=0.24)
+    mat_ves = make_mat("SecretoryVesicles", "#fdba74", roughness=0.24, metallic=0.10, emission="#ea580c", emission_strength=0.36)
+    bm_g = bmesh.new()
+    # 6 thin, gracefully curved flattened cisternae pancakes with subtle bulbous budding rims
+    for s in range(6):
+        y_off = (s - 2.5) * 0.18
+        arc_len = 1.32 - abs(s - 2.5) * 0.14
+        curve = 0.28 + s * 0.035
+        pts, rads = [], []
+        for k in range(23):
+            u = k / 22.0
+            v = u * 2.0 - 1.0
+            pts.append((v * arc_len * 0.56, y_off + curve * (1.0 - v * v), 0.04 * math.sin(v * math.pi)))
+            rads.append(0.032 + 0.026 * (abs(v) ** 3))
+        add_sleek_sweep(bm_g, pts, rads, segs=14, cap=True, oval_ratio=0.52)
+    add_mesh_obj("GolgiStack", bm_g, mat_golgi)
+    bm_v = bmesh.new()
+    for vx, vy, vz, vr in ((0.84, 0.06, 0.08, 0.062), (0.96, 0.34, -0.05, 0.054), (-0.82, 0.14, 0.06, 0.060),
+                           (-0.74, -0.26, -0.04, 0.050), (0.32, 0.82, 0.12, 0.068), (-0.24, 0.88, -0.06, 0.056),
+                           (0.08, 1.08, 0.04, 0.064), (0.64, -0.34, 0.05, 0.048)):
+        add_icosphere(bm_v, radius=vr, center=(vx, vy, vz), subdivisions=2)
+    add_mesh_obj("GolgiVesicles", bm_v, mat_ves)
+    export_glb("golgi_apparatus.glb")
+
+
+def build_centrosome():
+    reset_scene()
+    mat_cen = make_mat("CentrioleBlades", "#4ade80", roughness=0.26, metallic=0.16, emission="#15803d", emission_strength=0.34)
+    bm = bmesh.new()
+
+    def add_centriole(center, rot_euler):
+        base_m = Matrix.Translation(center) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
+        # Delicate central cartwheel hub + 9 radial spokes at top/mid/bottom
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=10, radius1=0.022, radius2=0.022, depth=0.56, matrix=base_m)
+        for i in range(9):
+            a = 2.0 * math.pi * i / 9.0
+            # Sleek 9-fold triplet blades (3 ultra-crisp slender microtubules per triplet!)
+            for t in (-1, 0, 1):
+                r = 0.215 + t * 0.030
+                ang = a + t * 0.105
+                p0 = base_m @ Vector((r * math.cos(ang), r * math.sin(ang), -0.31))
+                p1 = base_m @ Vector((r * math.cos(ang), r * math.sin(ang), 0.31))
+                add_rod(bm, p0, p1, 0.0135, 0.0135, segs=8)
+            for zs in (-0.22, 0.0, 0.22):
+                p_hub = base_m @ Vector((0.0, 0.0, zs))
+                p_rim = base_m @ Vector((0.185 * math.cos(a), 0.185 * math.sin(a), zs))
+                add_rod(bm, p_hub, p_rim, 0.0065, 0.0065, segs=6)
+
+    add_centriole((-0.25, 0.0, 0.0), (0.0, 0.0, 0.0))
+    add_centriole((0.28, 0.10, 0.04), (math.pi / 2.0, 0.25, 0.4))
+    add_mesh_obj("CentrosomePair", bm, mat_cen)
+    export_glb("centrosome.glb")
+
+
+def build_lysosome():
+    reset_scene()
+    mat_body = make_mat("LysosomeBody", "#fb7185", roughness=0.32, metallic=0.08, emission="#9f1239", emission_strength=0.26)
+    mat_band = make_mat("LysosomeBand", "#fda4af", roughness=0.24, metallic=0.14, emission="#e11d48", emission_strength=0.38)
+    # Sleek thin-walled cutaway sphere revealing acidic hydrolytic enzyme granules inside
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=0.30)
+    to_del = [f for f in bm.faces if f.calc_center_median().y < -0.14 and f.calc_center_median().z > -0.10]
+    bmesh.ops.delete(bm, geom=to_del, context="FACES")
+    bmesh.ops.solidify(bm, geom=bm.faces[:] + bm.edges[:] + bm.verts[:], thickness=0.022)
+    add_mesh_obj("LysosomeSphere", bm, mat_body)
+
+    bm_b = bmesh.new()
+    # Delicate hydrolytic enzyme granules inside the lumen + sleek V-ATPase proton-pump rim studs
+    for gx, gy, gz, gr in ((0.0, -0.02, 0.04, 0.036), (-0.10, -0.05, -0.04, 0.030), (0.11, -0.04, -0.02, 0.032),
+                           (0.04, 0.06, 0.11, 0.028), (-0.08, 0.05, 0.09, 0.026), (0.02, -0.08, -0.11, 0.028)):
+        add_icosphere(bm_b, radius=gr, center=(gx, gy, gz), subdivisions=2)
+    add_torus(bm_b, major_r=0.302, minor_r=0.013, major_segs=28, minor_segs=8)
+    for k in range(8):
+        ang = k * (math.pi / 4.0)
+        add_rod(bm_b, (0.285 * math.cos(ang), 0.285 * math.sin(ang), 0.0), (0.335 * math.cos(ang), 0.335 * math.sin(ang), 0.0), 0.011, 0.015, segs=8)
+    add_mesh_obj("LysosomeStuds", bm_b, mat_band)
+    export_glb("lysosome.glb")
+
+
+def build_peroxisome():
+    reset_scene()
+    mat_core = make_mat("PeroxisomeCrystal", "#2dd4bf", roughness=0.18, metallic=0.22, emission="#0f766e", emission_strength=0.44)
+    mat_ring = make_mat("PeroxisomeRing", "#99f6e4", roughness=0.26, metallic=0.12, emission="#14b8a6", emission_strength=0.28, alpha=0.36)
+    # Razor-sharp geometric catalase crystalline core (octahedral + intersecting prismatic crystal)
+    bm_c = bmesh.new()
+    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.175)
+    for rot in ((0.4, 0.3, 0.2), (-0.5, 0.8, 0.1)):
+        m = Euler(rot, "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((1.45, 0.55, 0.55, 1.0))
+        bmesh.ops.create_cube(bm_c, size=0.19, matrix=m)
+    add_mesh_obj("PeroxisomeCrystalCore", bm_c, mat_core, smooth=False)
+
+    # Translucent thin cutaway membrane shell + razor-slim hexagonal enzymatic rings
+    bm_r = bmesh.new()
+    bmesh.ops.create_uvsphere(bm_r, u_segments=26, v_segments=16, radius=0.29)
+    to_del = [f for f in bm_r.faces if f.calc_center_median().y < -0.15]
+    bmesh.ops.delete(bm_r, geom=to_del, context="FACES")
+    bmesh.ops.solidify(bm_r, geom=bm_r.faces[:] + bm_r.edges[:] + bm_r.verts[:], thickness=0.016)
+    add_torus(bm_r, major_r=0.295, minor_r=0.011, major_segs=6, minor_segs=8, matrix=Euler((0.45, 0.35, 0), "XYZ").to_matrix().to_4x4())
+    add_torus(bm_r, major_r=0.295, minor_r=0.011, major_segs=6, minor_segs=8, matrix=Euler((-0.45, 0.35, 1.05), "XYZ").to_matrix().to_4x4())
+    add_mesh_obj("PeroxisomeHexRings", bm_r, mat_ring, smooth=True)
+    export_glb("peroxisome.glb")
+
+
+# ---------------------------------------------------------------------------
+# 12. Helical Virus (Tobacco Mosaic Virus — crisp spiral capsomeres + fine RNA)
+# ---------------------------------------------------------------------------
+def build_virus_helical():
+    reset_scene()
+    mat_cap = make_mat("HelicalCapsid", "#f59e0b", roughness=0.30, metallic=0.10, emission="#b45309", emission_strength=0.28)
+    mat_rna = make_mat("HelicalRNA", "#fde047", roughness=0.20, metallic=0.14, emission="#eab308", emission_strength=0.68)
+
+    # Sleek, crisp wedge-like protein capsomeres arranged in a tight 7-turn spiral around a hollow central channel
+    bm_c = bmesh.new()
+    turns = 7
+    per_turn = 16
+    for i in range(turns * per_turn):
+        t = i / float(per_turn)
+        a = t * 2.0 * math.pi
+        z = -0.35 + t * 0.072
+        r = 0.225
+        pos = Vector((r * math.cos(a), r * math.sin(a), z))
+        m = Matrix.Translation(pos) @ Euler((0, 0, a), "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((1.55, 0.62, 0.56, 1.0))
+        bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.044, matrix=m)
+    add_mesh_obj("HelicalCapsidSubunits", bm_c, mat_cap)
+
+    # Delicate exposed golden spiral RNA strand emerging cleanly from the hollow core
+    bm_r = bmesh.new()
+    pts = []
+    for k in range(84):
+        t = k / 83.0
+        a = t * 2.0 * math.pi * 5.0
+        z = -0.28 + t * 0.86
+        r = 0.115
+        pts.append((r * math.cos(a), r * math.sin(a), z))
+    add_sleek_sweep(bm_r, pts, 0.011, segs=8, cap=True)
+    add_mesh_obj("HelicalRNACore", bm_r, mat_rna)
+    export_glb("virus_helical.glb")
+
+
+# ---------------------------------------------------------------------------
+# 13 & 16. Polyhedral Virus (Adenovirus — crisp icosahedron + slender spikes + DNA)
+# ---------------------------------------------------------------------------
+def build_virus_polyhedral():
+    reset_scene()
+    mat_cap = make_mat("PolyhedralCapsid", "#4ade80", roughness=0.28, metallic=0.14, emission="#15803d", emission_strength=0.32)
+    mat_spike = make_mat("PolyhedralFibreSpikes", "#bef264", roughness=0.22, metallic=0.16, emission="#65a30d", emission_strength=0.46)
+    mat_dna = make_mat("PolyhedralDNA", "#fbbf24", roughness=0.22, metallic=0.10, emission="#d97706", emission_strength=0.68)
+
+    # Crisp 20-faced icosahedral capsid with 1 front cutaway facet revealing internal coiled DNA
+    bm_c = bmesh.new()
+    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.30)
+    verts_12 = [v.co.copy() for v in bm_c.verts]
+    front_faces = sorted(bm_c.faces, key=lambda f: f.calc_center_median().y)[:1]
+    bmesh.ops.delete(bm_c, geom=front_faces, context="FACES")
+    bmesh.ops.solidify(bm_c, geom=bm_c.faces[:] + bm_c.edges[:] + bm_c.verts[:], thickness=0.018)
+    add_mesh_obj("IcosahedralCapsid", bm_c, mat_cap, smooth=False)
+
+    # 12 Adenovirus penton base collars + razor-slender fibre shafts + compact trimeric knobs
+    bm_s = bmesh.new()
+    for vco in verts_12:
+        normal = vco.normalized()
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(normal * 0.295) @ rot_q.to_matrix().to_4x4()
+        add_torus(bm_s, major_r=0.032, minor_r=0.010, major_segs=10, minor_segs=6, matrix=m)
+        bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=8, radius1=0.009, radius2=0.008, depth=0.185, matrix=m @ Matrix.Translation((0, 0, 0.092)))
+        bmesh.ops.create_icosphere(bm_s, subdivisions=1, radius=0.027, matrix=m @ Matrix.Translation((0, 0, 0.19)))
+    add_mesh_obj("AdenovirusSpikes", bm_s, mat_spike)
+
+    # Delicate coiled internal DNA core visible through the cutaway facet
+    bm_d = bmesh.new()
+    pts = []
+    for k in range(52):
+        t = k / 51.0
+        a = t * 2.0 * math.pi * 3.6
+        r = 0.13 * math.sin(t * math.pi)
+        pts.append((r * math.cos(a), -0.05 + r * math.sin(a) * 0.75, (t - 0.5) * 0.28))
+    add_sleek_sweep(bm_d, pts, 0.011, segs=8, cap=True)
+    add_mesh_obj("AdenovirusDNA", bm_d, mat_dna)
+    export_glb("virus_polyhedral.glb")
+
+    # Bare Adenovirus capsid (post-endosomal-escape)
+    reset_scene()
+    mat_cap2 = make_mat("AdenoCapsidBare", "#4ade80", roughness=0.26, metallic=0.16, emission="#16a34a", emission_strength=0.40)
+    mat_dna2 = make_mat("AdenoDNAGlow", "#fde047", roughness=0.20, metallic=0.10, emission="#eab308", emission_strength=0.75)
+    bm_b = bmesh.new()
+    bmesh.ops.create_icosphere(bm_b, subdivisions=1, radius=0.26)
+    add_mesh_obj("AdenoBareCapsid", bm_b, mat_cap2, smooth=False)
+    bm_g = bmesh.new()
+    add_icosphere(bm_g, radius=0.14, subdivisions=2)
+    add_mesh_obj("AdenoCoreGlow", bm_g, mat_dna2)
+    export_glb("virus_capsid_adeno.glb")
+
+
+# ---------------------------------------------------------------------------
+# 14. Spherical Enveloped Virus (Sleek thin envelope, trimeric spikes, fine RNA)
+# ---------------------------------------------------------------------------
+def build_virus_spherical():
+    reset_scene()
+    mat_env = make_mat("SphericalEnvelope", "#38bdf8", roughness=0.30, metallic=0.10, emission="#0369a1", emission_strength=0.32)
+    mat_spike = make_mat("SphericalSpikes", "#fb7185", roughness=0.24, metallic=0.14, emission="#e11d48", emission_strength=0.48)
+    mat_rna = make_mat("SphericalHelicalRNA", "#fde047", roughness=0.22, metallic=0.08, emission="#eab308", emission_strength=0.70)
+
+    # Thin-walled lipid envelope cutaway (thickness=0.018 vs old 0.035)
+    bm_e = bmesh.new()
+    bmesh.ops.create_uvsphere(bm_e, u_segments=32, v_segments=20, radius=0.28)
+    to_del = [f for f in bm_e.faces if f.calc_center_median().y < -0.16]
+    bmesh.ops.delete(bm_e, geom=to_del, context="FACES")
+    bmesh.ops.solidify(bm_e, geom=bm_e.faces[:] + bm_e.edges[:] + bm_e.verts[:], thickness=0.018)
+    add_mesh_obj("SphericalEnvelopeShell", bm_e, mat_env)
+
+    # 26 sleek trimeric glycoprotein spikes (slender stalks + compact 3-lobe trimeric heads)
+    bm_s = bmesh.new()
+    n_spikes = 28
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(n_spikes):
+        y = 1.0 - (i / float(n_spikes - 1)) * 2.0
+        r_xy = math.sqrt(max(0.0, 1.0 - y * y))
+        theta = golden * i
+        normal = Vector((math.cos(theta) * r_xy, math.sin(theta) * r_xy, y)).normalized()
+        if normal.y < -0.60:
+            continue
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(normal * 0.28) @ rot_q.to_matrix().to_4x4()
+        bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=8, radius1=0.0085, radius2=0.014, depth=0.14, matrix=m @ Matrix.Translation((0, 0, 0.065)))
+        for k in range(3):
+            a = 2.0 * math.pi * k / 3.0
+            bmesh.ops.create_icosphere(bm_s, subdivisions=1, radius=0.020, matrix=m @ Matrix.Translation((0.018 * math.cos(a), 0.018 * math.sin(a), 0.142)))
+    add_mesh_obj("SphericalGlycoproteinSpikes", bm_s, mat_spike)
+
+    # Delicate coiled helical nucleocapsid RNA + fine N-protein beads inside cutaway
+    bm_r = bmesh.new()
+    pts = []
+    for k in range(64):
+        t = k / 63.0
+        a = t * 2.0 * math.pi * 4.2
+        r = 0.14 * math.sin(t * math.pi)
+        pts.append((r * math.cos(a), r * math.sin(a) * 0.65, (t - 0.5) * 0.36))
+    add_sleek_sweep(bm_r, pts, 0.011, segs=8, cap=True)
+    for k in range(4, len(pts) - 4, 5):
+        add_icosphere(bm_r, radius=0.017, center=pts[k], subdivisions=1)
+    add_mesh_obj("InternalHelicalRNA", bm_r, mat_rna)
+    export_glb("virus_spherical.glb")
+
+
+# ---------------------------------------------------------------------------
+# 15. Complex Virus (Bacteriophage — sharp head, finely ribbed sheath, slender legs)
+# ---------------------------------------------------------------------------
+def build_virus_complex():
+    reset_scene()
+    mat_head = make_mat("PhageHead", "#fb7185", roughness=0.26, metallic=0.18, emission="#be123c", emission_strength=0.36)
+    mat_sheath = make_mat("PhageTailSheath", "#f97316", roughness=0.28, metallic=0.16, emission="#c2410c", emission_strength=0.32)
+    mat_legs = make_mat("PhageTailFibres", "#fda4af", roughness=0.24, metallic=0.20, emission="#9f1239", emission_strength=0.28)
+    mat_dna = make_mat("PhageDNA", "#fde047", roughness=0.20, metallic=0.10, emission="#eab308", emission_strength=0.70)
+
+    # Razor-sharp elongated icosahedral DNA Head at top (z = +0.34)
+    bm_h = bmesh.new()
+    m_head = Matrix.Translation((0, 0, 0.34)) @ Matrix.Diagonal((1.0, 1.0, 1.30, 1.0))
+    bmesh.ops.create_icosphere(bm_h, subdivisions=1, radius=0.21, matrix=m_head)
+    add_mesh_obj("PhageHeadCapsid", bm_h, mat_head, smooth=False)
+
+    # Coiled DNA inside head
+    bm_d = bmesh.new()
+    add_icosphere(bm_d, radius=0.12, center=(0, 0, 0.34), subdivisions=2)
+    add_mesh_obj("PhageDNACore", bm_d, mat_dna)
+
+    # Collar + finely ribbed 12-ring Helical Tail Sheath + Hexagonal Baseplate with 6 downward pins
+    bm_s = bmesh.new()
+    add_torus(bm_s, major_r=0.068, minor_r=0.012, major_segs=18, minor_segs=8, matrix=Matrix.Translation((0, 0, 0.085)))
+    bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=12, radius1=0.024, radius2=0.024, depth=0.46, matrix=Matrix.Translation((0, 0, -0.11)))
+    for r_idx in range(12):
+        zr = 0.055 - r_idx * 0.033
+        add_torus(bm_s, major_r=0.058, minor_r=0.012, major_segs=18, minor_segs=6, matrix=Matrix.Translation((0, 0, zr)))
+    bmesh.ops.create_cone(bm_s, cap_ends=True, cap_tris=False, segments=6, radius1=0.135, radius2=0.095, depth=0.045, matrix=Matrix.Translation((0, 0, -0.34)))
+    for k in range(6):
+        a = k * (math.pi / 3.0)
+        add_rod(bm_s, (0.105 * math.cos(a), 0.105 * math.sin(a), -0.36), (0.105 * math.cos(a), 0.105 * math.sin(a), -0.43), 0.008, 0.002, segs=6)
+    add_mesh_obj("PhageTailSheath", bm_s, mat_sheath)
+
+    # 6 Ultra-slender Jointed Spider-like Tail Fibres (lunar lander legs with crisp knee joints!)
+    bm_l = bmesh.new()
+    for k in range(6):
+        a = k * (2.0 * math.pi / 6.0)
+        ca, sa = math.cos(a), math.sin(a)
+        p0 = (0.11 * ca, 0.11 * sa, -0.34)
+        p1 = (0.31 * ca, 0.31 * sa, -0.16)
+        p2 = (0.43 * ca, 0.43 * sa, -0.58)
+        add_rod(bm_l, p0, p1, 0.008, 0.007, segs=8)
+        add_rod(bm_l, p1, p2, 0.007, 0.005, segs=8)
+        add_icosphere(bm_l, radius=0.012, center=p1, subdivisions=1)
+    add_mesh_obj("PhageTailFibres", bm_l, mat_legs)
+    export_glb("virus_complex.glb")
 
 
 # ---------------------------------------------------------------------------
