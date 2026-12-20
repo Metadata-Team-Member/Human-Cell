@@ -4,6 +4,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ORGANELLES, VIRUSES, ZONES, getOrganelleById, getVirusById } from "./organelles.js";
 import {
   DNA_DURATION,
+  DNA_START_TIME,
   DNA_STAGES,
   evaluateDnaTimeline,
   evaluateNucleusOpacity,
@@ -13,6 +14,7 @@ import {
 } from "./timelines.js";
 import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery } from "./cellMachinery.js";
 import { createVirusSystem } from "./virusEngine.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState } from "./controlsMath.js";
 
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -42,6 +44,10 @@ const btnFollow = document.getElementById("btn-follow");
 const btnStopAttack = document.getElementById("btn-stop-attack");
 const scrubber = document.getElementById("scrubber");
 const stepPillsEl = document.getElementById("step-pills");
+const crosshair = document.getElementById("crosshair");
+const lockHint = document.getElementById("lock-hint");
+const interactPrompt = document.getElementById("interact-prompt");
+const scrubState = createScrubState();
 
 // Game State
 const state = {
@@ -55,7 +61,7 @@ const state = {
   hoveredKey: null,
 
   // DNA live simulation inside nucleus
-  dnaTime: 46, // starts near active replication fork so flying into nucleus looks alive immediately!
+  dnaTime: DNA_START_TIME,
   dnaPlaying: !reducedMotion,
   insideNucleusUI: false,
 
@@ -73,18 +79,43 @@ const state = {
 
 // Keyboard free-fly state (WASD / Arrows / Q / E / Shift)
 const keys = new Set();
+
+function keyName(ev) {
+  if (ev.key === " ") return "space";
+  if (ev.key === "Control") return "control";
+  return ev.key.toLowerCase();
+}
+
+const FLY_KEYS = ["w", "a", "s", "d", "q", "e", "shift", "space", "control", "arrowup", "arrowdown", "arrowleft", "arrowright"];
+
+function releasePointerLock() {
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
 window.addEventListener("keydown", (ev) => {
   if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA")) return;
-  const k = ev.key.toLowerCase();
-  if (["w", "a", "s", "d", "q", "e", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+  const k = keyName(ev);
+  if (ev.repeat && k === "f") return;
+  if (k === "f") {
+    ev.preventDefault();
+    triggerInteract();
+    return;
+  }
+  if (FLY_KEYS.includes(k)) {
+    ev.preventDefault();
     keys.add(k);
     state.flyActive = false;
-    if (state.attackType) state.followVirus = false;
-    updateFollowBtn();
+    if (state.attackType && state.followVirus) {
+      state.followVirus = false;
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      syncLookFromDirection(dir);
+      updateFollowBtn();
+    }
   }
 });
 window.addEventListener("keyup", (ev) => {
-  keys.delete(ev.key.toLowerCase());
+  keys.delete(keyName(ev));
 });
 
 // Renderer & Scene
@@ -104,12 +135,18 @@ camera.position.set(...ZONES.overview.pos);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.075;
-controls.minDistance = 0.7;
+controls.minDistance = 0.35;
 controls.maxDistance = 30.0;
+controls.minPolarAngle = Math.PI / 2 - MAX_PITCH_RAD;
+controls.maxPolarAngle = Math.PI / 2 + MAX_PITCH_RAD;
 controls.target.set(...ZONES.overview.target);
 
 controls.addEventListener("start", () => {
   state.flyActive = false;
+  if (state.attackType && state.followVirus && !pointerLocked) {
+    state.followVirus = false;
+    updateFollowBtn();
+  }
 });
 
 // Studio & Bioluminescent Lighting
@@ -248,6 +285,7 @@ nucleusGroup.add(nuclearMachinery.group);
 
 let nucleusEnvelopeMesh = null;
 let plasmaShell = null;
+let plasmaCutaway = null;
 let virusSystem = null;
 
 // Load all 16 Blender 4.5.18 LTS GLB models
@@ -268,111 +306,141 @@ const modelNames = [
   "virus_polyhedral",
   "virus_capsid_adeno",
   "virus_spherical",
-  "virus_complex"
+  "virus_complex",
+  "dna_helicase_hexamer",
+  "dna_polymerase_clamp",
+  "atp_energy_star",
+  "dynein_motor"
 ];
 
+function loadModel(name) {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      `./assets/models/${name}.glb?v=3`,
+      (gltf) => resolve(gltf.scene),
+      undefined,
+      (err) => reject(err)
+    );
+  });
+}
+
 async function loadAllModels() {
-  const entries = await Promise.all(
-    modelNames.map(
-      (name) =>
-        new Promise((resolve, reject) => {
-          loader.load(
-            `./assets/models/${name}.glb?v=2`,
-            (gltf) => resolve([name, gltf.scene]),
-            undefined,
-            (err) => reject(new Error(`Failed loading ${name}.glb: ${err}`))
-          );
-        })
-    )
-  );
-  const models = Object.fromEntries(entries);
-
-  // 1. Plasma membrane cutaway + detailed bilayer
-  cellRoot.add(models.plasma_membrane_cutaway);
-  registerPickable("org:membrane", models.plasma_membrane_cutaway);
-
-  plasmaShell = models.plasma_membrane_shell;
-  plasmaShell.visible = false;
-  plasmaShell.traverse((c) => {
-    if (c.isMesh && c.material) {
-      c.material.transparent = true;
-      c.material.opacity = 0.22;
-      c.material.depthWrite = false;
-    }
+  const settled = await Promise.allSettled(modelNames.map((name) => loadModel(name)));
+  const models = {};
+  settled.forEach((result, i) => {
+    const name = modelNames[i];
+    if (result.status === "fulfilled") models[name] = result.value;
+    else console.warn(`Could not load ${name}.glb — the cell will continue without it.`, result.reason);
   });
-  cellRoot.add(plasmaShell);
+  if (Object.keys(models).length === 0) {
+    throw new Error("No 3D cell models could be loaded.");
+  }
 
-  // 2. Continuous Transparent-on-Approach Nuclear Envelope + Interior
-  nucleusEnvelopeMesh = models.nucleus_envelope;
-  nucleusEnvelopeMesh.traverse((c) => {
-    if (c.isMesh && c.material) {
-      c.material = c.material.clone();
-      c.material.transparent = true;
-      c.material.opacity = 0.90;
-      c.material.depthWrite = false;
+  if (models.plasma_membrane_cutaway) {
+    plasmaCutaway = models.plasma_membrane_cutaway;
+    cellRoot.add(plasmaCutaway);
+    registerPickable("org:membrane", plasmaCutaway);
+  }
+
+  if (models.plasma_membrane_shell) {
+    plasmaShell = models.plasma_membrane_shell;
+    plasmaShell.visible = false;
+    plasmaShell.traverse((c) => {
+      if (c.isMesh && c.material) {
+        c.material.transparent = true;
+        c.material.opacity = 0.22;
+        c.material.depthWrite = false;
+      }
+    });
+    cellRoot.add(plasmaShell);
+  }
+
+  if (models.nucleus_envelope) {
+    nucleusEnvelopeMesh = models.nucleus_envelope;
+    nucleusEnvelopeMesh.traverse((c) => {
+      if (c.isMesh && c.material) {
+        c.material = c.material.clone();
+        c.material.transparent = true;
+        c.material.opacity = 0.90;
+        c.material.depthWrite = false;
+      }
+    });
+    nucleusGroup.add(nucleusEnvelopeMesh);
+    registerPickable("org:nucleus", nucleusEnvelopeMesh);
+  }
+
+  if (models.nucleus_interior) {
+    nucleusGroup.add(models.nucleus_interior);
+    registerPickable("org:nucleus", models.nucleus_interior);
+  }
+
+  if (models.mitochondrion_detailed) {
+    const mitoPlacements = [
+      { pos: [2.65, -0.45, -1.85], rot: [0.12, 0.55, -0.08], scale: 1.08 },
+      { pos: [-2.45, -0.52, 2.05], rot: [0.10, -0.95, 0.10], scale: 0.96 },
+      { pos: [0.55, -0.78, 3.15], rot: [0.16, 2.35, -0.06], scale: 0.90 },
+      { pos: [-3.25, -0.65, 0.35], rot: [0.12, 1.35, 0.08], scale: 0.88 }
+    ];
+    for (const p of mitoPlacements) {
+      const inst = models.mitochondrion_detailed.clone(true);
+      inst.position.set(...p.pos);
+      inst.rotation.set(...p.rot);
+      inst.scale.setScalar(p.scale);
+      cellRoot.add(inst);
+      registerPickable("org:mitochondria", inst);
     }
-  });
-  nucleusGroup.add(nucleusEnvelopeMesh);
-  registerPickable("org:nucleus", nucleusEnvelopeMesh);
-
-  nucleusGroup.add(models.nucleus_interior);
-  registerPickable("org:nucleus", models.nucleus_interior);
-
-  // 3. Detailed Mitochondria (4 instances; #1 is hero living mitochondrion)
-  const mitoPlacements = [
-    { pos: [2.65, -0.45, -1.85], rot: [0.12, 0.55, -0.08], scale: 1.08 },
-    { pos: [-2.45, -0.52, 2.05], rot: [0.10, -0.95, 0.10], scale: 0.96 },
-    { pos: [0.55, -0.78, 3.15], rot: [0.16, 2.35, -0.06], scale: 0.90 },
-    { pos: [-3.25, -0.65, 0.35], rot: [0.12, 1.35, 0.08], scale: 0.88 }
-  ];
-  for (const p of mitoPlacements) {
-    const inst = models.mitochondrion_detailed.clone(true);
-    inst.position.set(...p.pos);
-    inst.rotation.set(...p.rot);
-    inst.scale.setScalar(p.scale);
-    cellRoot.add(inst);
-    registerPickable("org:mitochondria", inst);
   }
 
-  // 4-9. Rough ER, Smooth ER, Golgi, Centrosome, Lysosomes, Peroxisomes
-  models.rough_er.position.set(0, -0.35, 0);
-  models.rough_er.rotation.y = Math.PI * 0.78;
-  cellRoot.add(models.rough_er);
-  registerPickable("org:rough_er", models.rough_er);
-
-  models.smooth_er.position.set(-2.65, -0.45, -1.65);
-  models.smooth_er.rotation.set(0.08, 2.15, 0.05);
-  models.smooth_er.scale.setScalar(1.08);
-  cellRoot.add(models.smooth_er);
-  registerPickable("org:smooth_er", models.smooth_er);
-
-  models.golgi_apparatus.position.set(2.25, -0.48, 2.05);
-  models.golgi_apparatus.rotation.set(0.18, -0.68, 0.06);
-  models.golgi_apparatus.scale.setScalar(1.12);
-  cellRoot.add(models.golgi_apparatus);
-  registerPickable("org:golgi", models.golgi_apparatus);
-
-  models.centrosome.position.copy(centrosomePos);
-  models.centrosome.scale.setScalar(0.95);
-  cellRoot.add(models.centrosome);
-  registerPickable("org:centrosome", models.centrosome);
-
-  for (const pos of [[-1.35, -0.60, 3.15], [3.25, -0.60, 0.95], [-3.15, -0.70, -1.35]]) {
-    const inst = models.lysosome.clone(true);
-    inst.position.set(...pos);
-    cellRoot.add(inst);
-    registerPickable("org:lysosomes", inst);
+  if (models.rough_er) {
+    models.rough_er.position.set(0, -0.35, 0);
+    models.rough_er.rotation.y = Math.PI * 0.78;
+    cellRoot.add(models.rough_er);
+    registerPickable("org:rough_er", models.rough_er);
   }
-  for (const pos of [[1.35, -0.62, -3.15], [-0.95, -0.70, -3.25], [3.35, -0.70, -0.85]]) {
-    const inst = models.peroxisome.clone(true);
-    inst.position.set(...pos);
-    cellRoot.add(inst);
-    registerPickable("org:peroxisomes", inst);
+  if (models.smooth_er) {
+    models.smooth_er.position.set(-2.65, -0.45, -1.65);
+    models.smooth_er.rotation.set(0.08, 2.15, 0.05);
+    models.smooth_er.scale.setScalar(1.08);
+    cellRoot.add(models.smooth_er);
+    registerPickable("org:smooth_er", models.smooth_er);
+  }
+  if (models.golgi_apparatus) {
+    models.golgi_apparatus.position.set(2.25, -0.48, 2.05);
+    models.golgi_apparatus.rotation.set(0.18, -0.68, 0.06);
+    models.golgi_apparatus.scale.setScalar(1.12);
+    cellRoot.add(models.golgi_apparatus);
+    registerPickable("org:golgi", models.golgi_apparatus);
+  }
+  if (models.centrosome) {
+    models.centrosome.position.copy(centrosomePos);
+    models.centrosome.scale.setScalar(0.95);
+    cellRoot.add(models.centrosome);
+    registerPickable("org:centrosome", models.centrosome);
+  }
+  if (models.lysosome) {
+    for (const pos of [[-1.35, -0.60, 3.15], [3.25, -0.60, 0.95], [-3.15, -0.70, -1.35]]) {
+      const inst = models.lysosome.clone(true);
+      inst.position.set(...pos);
+      cellRoot.add(inst);
+      registerPickable("org:lysosomes", inst);
+    }
+  }
+  if (models.peroxisome) {
+    for (const pos of [[1.35, -0.62, -3.15], [-0.95, -0.70, -3.25], [3.35, -0.70, -0.85]]) {
+      const inst = models.peroxisome.clone(true);
+      inst.position.set(...pos);
+      cellRoot.add(inst);
+      registerPickable("org:peroxisomes", inst);
+    }
   }
 
-  // 10. Extracellular 4-Virus Staging Zone + Follow-Along Attack Engine
+  nuclearMachinery.mountMolecularModels(models);
+  mitoMachinery.mountAtpModel(models.atp_energy_star);
+
   virusSystem = createVirusSystem(models, registerPickable);
   scene.add(virusSystem.root);
+  if (plasmaShell) plasmaShell.visible = state.wholeCell;
+  if (plasmaCutaway) plasmaCutaway.visible = !state.wholeCell;
 
   if (loadingEl) loadingEl.hidden = true;
   renderDrawer();
@@ -409,6 +477,7 @@ function updateZoneButtons() {
 }
 
 function openDrawer(tab = "inspector") {
+  releasePointerLock();
   state.drawerOpen = true;
   state.drawerTab = tab;
   drawer.classList.add("is-open");
@@ -626,7 +695,7 @@ function syncTimelineUI() {
     tlTitle.textContent = ev.stage.title;
     tlCaption.textContent = ev.stage.caption;
     scrubber.max = String(ev.duration);
-    scrubber.value = state.attackTime.toFixed(2);
+    if (scrubState.shouldWriteSlider()) scrubber.value = state.attackTime.toFixed(2);
     tlTime.textContent = `${formatSec(state.attackTime)} / ${formatSec(ev.duration)}`;
     btnPlay.textContent = state.attackPlaying ? "Pause" : "Play";
     stepPillsEl.querySelectorAll(".step-pill").forEach((p, idx) => p.classList.toggle("is-active", idx === ev.stageIndex));
@@ -636,7 +705,7 @@ function syncTimelineUI() {
     tlTitle.textContent = ev.stage.title;
     tlCaption.textContent = ev.stage.caption;
     scrubber.max = String(DNA_DURATION);
-    scrubber.value = state.dnaTime.toFixed(2);
+    if (scrubState.shouldWriteSlider()) scrubber.value = state.dnaTime.toFixed(2);
     tlTime.textContent = `${formatSec(state.dnaTime)} / ${formatSec(DNA_DURATION)}`;
     btnPlay.textContent = state.dnaPlaying ? "Pause" : "Play";
     stepPillsEl.querySelectorAll(".step-pill").forEach((p, idx) => p.classList.toggle("is-active", idx === ev.stageIndex));
@@ -734,7 +803,105 @@ function updateNpcCallouts() {
 // ---------------------------------------------------------------------------
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const centerPointer = new THREE.Vector2(0, 0);
 let downPos = { x: 0, y: 0 };
+let pointerLocked = false;
+let lookYaw = 0;
+let lookPitch = 0;
+const lookDir = new THREE.Vector3();
+
+function syncLookFromDirection(dir) {
+  lookPitch = clampPitch(Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)));
+  lookYaw = Math.atan2(-dir.x, -dir.z);
+}
+
+function applyFpsLook() {
+  camera.rotation.order = "YXZ";
+  camera.rotation.x = lookPitch;
+  camera.rotation.y = lookYaw;
+  camera.rotation.z = 0;
+}
+
+function promptForKey(key) {
+  if (!key) return null;
+  if (key.startsWith("virus:")) {
+    const v = getVirusById(key.slice(6));
+    if (!v) return null;
+    let label = "[F] Test on Human Cell";
+    if (v.id === "polyhedral") label = "[F] Launch Adenovirus Attack";
+    else if (v.id === "spherical") label = "[F] Launch Fusion Attack";
+    return { key, label, run() { startVirusAttack(v.id); } };
+  }
+  if (key.startsWith("org:")) {
+    const id = key.slice(4);
+    const organelle = getOrganelleById(id);
+    if (!organelle) return null;
+    if (organelle.hasNucleusAction) {
+      return { key, label: "[F] Fly Into Nucleus", run() { goToZone("nucleus"); } };
+    }
+    return {
+      key,
+      label: `[F] Inspect ${organelle.name}`,
+      run() { selectOrganelle(id, true, true); }
+    };
+  }
+  return null;
+}
+
+function currentInteractTarget() {
+  if (pointerLocked) {
+    raycaster.setFromCamera(centerPointer, camera);
+    const hits = raycaster.intersectObjects(pickables, false);
+    if (hits.length && hits[0].distance < 14 && hits[0].object.userData.pickKey) {
+      return promptForKey(hits[0].object.userData.pickKey);
+    }
+    return null;
+  }
+  let best = null;
+  let bestD = Infinity;
+  for (const n of npcNodes) {
+    const d = camera.position.distanceTo(n.worldPos);
+    if (d < n.radius && d < bestD) {
+      best = n;
+      bestD = d;
+    }
+  }
+  if (!best) return null;
+  return promptForKey(best.kind === "virus" ? `virus:${best.id}` : `org:${best.id}`);
+}
+
+function updateInteractPrompt() {
+  const target = currentInteractTarget();
+  if (!interactPrompt) return;
+  if (!target || state.labelMode === "off" || state.drawerOpen) {
+    interactPrompt.hidden = true;
+    return;
+  }
+  interactPrompt.hidden = false;
+  interactPrompt.textContent = target.label;
+}
+
+function triggerInteract() {
+  const target = currentInteractTarget();
+  if (target) target.run();
+}
+
+document.addEventListener("pointerlockchange", () => {
+  pointerLocked = document.pointerLockElement === canvas;
+  controls.enabled = !pointerLocked;
+  if (crosshair) crosshair.hidden = !pointerLocked;
+  if (lockHint) lockHint.hidden = !pointerLocked;
+  camera.getWorldDirection(lookDir);
+  if (pointerLocked) syncLookFromDirection(lookDir);
+  else controls.target.copy(camera.position).addScaledVector(lookDir, Math.max(1.4, camera.position.distanceTo(controls.target)));
+});
+
+document.addEventListener("mousemove", (ev) => {
+  if (!pointerLocked) return;
+  const sens = reducedMotion ? 0.0011 : 0.00215;
+  lookYaw -= ev.movementX * sens;
+  lookPitch = clampPitch(lookPitch - ev.movementY * sens);
+});
 
 function setPointer(ev) {
   pointer.x = (ev.clientX / window.innerWidth) * 2 - 1;
@@ -743,6 +910,7 @@ function setPointer(ev) {
 
 canvas.addEventListener("pointerdown", (ev) => { downPos = { x: ev.clientX, y: ev.clientY }; });
 canvas.addEventListener("pointermove", (ev) => {
+  if (pointerLocked) return;
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(pickables, false);
@@ -753,6 +921,7 @@ canvas.addEventListener("pointermove", (ev) => {
   }
 });
 canvas.addEventListener("pointerup", (ev) => {
+  if (pointerLocked) return;
   if (Math.hypot(ev.clientX - downPos.x, ev.clientY - downPos.y) > 6) return;
   setPointer(ev);
   raycaster.setFromCamera(pointer, camera);
@@ -761,11 +930,14 @@ canvas.addEventListener("pointerup", (ev) => {
     const key = hits[0].object.userData.pickKey;
     if (key.startsWith("virus:")) selectVirus(key.slice(6), true, true);
     else if (key.startsWith("org:")) selectOrganelle(key.slice(4), true, true);
+    return;
   }
+  canvas.requestPointerLock?.();
 });
-canvas.addEventListener("dblclick", () => goToZone("overview"));
-
-zoneButtons.forEach((b) => b.addEventListener("click", () => goToZone(b.dataset.zone)));
+canvas.addEventListener("dblclick", () => {
+  releasePointerLock();
+  goToZone("overview");
+});
 
 btnLabelMode.addEventListener("click", () => {
   const order = ["proximity", "all", "off"];
@@ -775,15 +947,24 @@ btnLabelMode.addEventListener("click", () => {
 });
 
 btnWholeCell.addEventListener("click", () => {
+  releasePointerLock();
   state.wholeCell = !state.wholeCell;
   btnWholeCell.setAttribute("aria-pressed", state.wholeCell ? "true" : "false");
   btnWholeCell.textContent = state.wholeCell ? "Whole Cell" : "Cutaway";
   if (plasmaShell) plasmaShell.visible = state.wholeCell;
+  if (plasmaCutaway) plasmaCutaway.visible = !state.wholeCell;
 });
 
-btnDrawerToggle.addEventListener("click", () => (state.drawerOpen ? closeDrawer() : openDrawer("organelles")));
+btnDrawerToggle.addEventListener("click", () => {
+  releasePointerLock();
+  state.drawerOpen ? closeDrawer() : openDrawer("organelles");
+});
 btnDrawerClose.addEventListener("click", closeDrawer);
 drawerTabs.forEach((t) => t.addEventListener("click", () => { state.drawerTab = t.dataset.dtab; renderDrawer(); }));
+zoneButtons.forEach((b) => b.addEventListener("click", () => {
+  releasePointerLock();
+  goToZone(b.dataset.zone);
+}));
 
 btnPlay.addEventListener("click", () => {
   if (state.attackType) {
@@ -809,10 +990,18 @@ btnStopAttack.addEventListener("click", () => {
   stopVirusAttack();
   goToZone("viruses");
 });
+scrubber.addEventListener("pointerdown", () => scrubState.onPointerDown());
+scrubber.addEventListener("pointerup", () => scrubState.onPointerUp());
+scrubber.addEventListener("pointercancel", () => scrubState.onPointerUp());
 scrubber.addEventListener("input", () => {
+  scrubState.onInput();
   const v = parseFloat(scrubber.value) || 0;
   if (state.attackType) state.attackTime = v;
   else state.dnaTime = v;
+  syncTimelineUI();
+});
+scrubber.addEventListener("change", () => {
+  scrubState.onChange();
   syncTimelineUI();
 });
 
@@ -822,6 +1011,38 @@ function handleResize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 }
 window.addEventListener("resize", handleResize);
+
+document.querySelectorAll("[data-fly]").forEach((btn) => {
+  const setHeld = (held) => {
+    const k = btn.dataset.fly;
+    if (!k) return;
+    if (held) {
+      keys.add(k);
+      state.flyActive = false;
+      if (state.attackType && state.followVirus) {
+        state.followVirus = false;
+        updateFollowBtn();
+      }
+    } else keys.delete(k);
+  };
+  btn.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    if (btn.setPointerCapture) btn.setPointerCapture(ev.pointerId);
+    setHeld(true);
+  });
+  btn.addEventListener("pointerup", () => setHeld(false));
+  btn.addEventListener("pointercancel", () => setHeld(false));
+});
+document.getElementById("btn-touch-interact")?.addEventListener("click", () => triggerInteract());
+document.querySelectorAll("[data-zoom]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    camera.getWorldDirection(flyForward);
+    const delta = Number(btn.dataset.zoom) || 0;
+    camera.position.addScaledVector(flyForward, delta);
+    controls.target.addScaledVector(flyForward, delta);
+    state.flyActive = false;
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Main Animation Loop (Free-Fly + Follow-Cam + Distance Transparency + Machinery)
@@ -839,28 +1060,31 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
+  const motionScale = reducedMotion ? 0 : 1;
+  const following = Boolean(state.attackType && state.followVirus);
 
-  // 1. Free-Fly WASD / Arrows / Q / E movement
+  if (pointerLocked && !following) applyFpsLook();
+
   if (keys.size > 0) {
     camera.getWorldDirection(flyForward);
-    flyRight.crossVectors(flyForward, upVec).normalize();
+    const right = safeHorizontalRight([flyForward.x, flyForward.y, flyForward.z], [upVec.x, upVec.y, upVec.z]);
+    flyRight.set(right[0], right[1], right[2]);
     flyMove.set(0, 0, 0);
     if (keys.has("w") || keys.has("arrowup")) flyMove.add(flyForward);
     if (keys.has("s") || keys.has("arrowdown")) flyMove.sub(flyForward);
     if (keys.has("d") || keys.has("arrowright")) flyMove.add(flyRight);
     if (keys.has("a") || keys.has("arrowleft")) flyMove.sub(flyRight);
-    if (keys.has("e")) flyMove.y += 1;
-    if (keys.has("q")) flyMove.y -= 1;
+    if (keys.has("e") || keys.has("space")) flyMove.y += 1;
+    if (keys.has("q") || keys.has("control")) flyMove.y -= 1;
     if (flyMove.lengthSq() > 0) {
-      const speed = (keys.has("shift") ? 11.5 : 5.2) * dt;
+      const speed = (keys.has("shift") ? 11.5 : 5.2) * dt * (reducedMotion ? 0.65 : 1);
       flyMove.normalize().multiplyScalar(speed);
       camera.position.add(flyMove);
       controls.target.add(flyMove);
     }
   }
 
-  // 2. Smooth autopilot flyTo
-  if (state.flyActive) {
+  if (state.flyActive && !pointerLocked) {
     const k = 1 - Math.exp(-5.0 * dt);
     camera.position.lerp(state.flyCamPos, k);
     controls.target.lerp(state.flyTarget, k);
@@ -869,32 +1093,48 @@ function animate() {
     }
   }
 
-  // 3. Virus Attack Engine & Follow-Cam
   let forceNucleusTransparent = false;
+  let viralActive = false;
+  let viralMix = 0;
   if (virusSystem) {
     let attackState = null;
     if (state.attackType) {
       const dur = VIRUS_ATTACK_TIMELINES[state.attackType].duration;
-      if (state.attackPlaying) {
+      if (state.attackPlaying && !scrubState.isScrubbing) {
         state.attackTime = Math.min(dur, state.attackTime + dt);
         if (state.attackTime >= dur) state.attackPlaying = false;
         syncTimelineUI();
       }
       attackState = evaluateVirusAttack(state.attackType, state.attackTime);
     }
-    const res = virusSystem.update(attackState, elapsed);
+    const res = virusSystem.update(attackState, elapsed, motionScale);
     if (res) {
       forceNucleusTransparent = res.forceNucleusTransparent;
+      viralActive = res.viralHijack;
+      viralMix = res.viralMix;
       if (state.followVirus) {
+        const dist = res.followDistance || followOffset.length();
         const k = 1 - Math.exp(-4.8 * dt);
-        controls.target.lerp(res.focusPos, k);
-        followDesiredCam.copy(res.focusPos).add(followOffset);
-        camera.position.lerp(followDesiredCam, k * 0.85);
+        if (pointerLocked) {
+          const cp = Math.cos(lookPitch);
+          followDesiredCam.set(
+            res.focusPos.x + Math.sin(lookYaw) * cp * dist,
+            res.focusPos.y + Math.sin(lookPitch) * dist,
+            res.focusPos.z + Math.cos(lookYaw) * cp * dist
+          );
+          camera.position.lerp(followDesiredCam, k);
+          camera.lookAt(res.focusPos);
+          controls.target.copy(res.focusPos);
+        } else {
+          controls.target.lerp(res.focusPos, k);
+          followDesiredCam.copy(res.focusPos).addScaledVector(followOffset, dist / followOffset.length());
+          camera.position.lerp(followDesiredCam, k * 0.85);
+        }
       }
     }
   }
+  nuclearMachinery.setViralMode(viralActive, viralMix);
 
-  // 4. Distance-Driven Nuclear Envelope Transparency & Living Nuclear Machinery
   const distToNucleus = camera.position.distanceTo(nucleusCenter);
   const targetOpacity = forceNucleusTransparent ? 0.12 : evaluateNucleusOpacity(distToNucleus);
   const nuclearActivity = forceNucleusTransparent ? 0.95 : evaluateNuclearActivity(distToNucleus);
@@ -907,30 +1147,35 @@ function animate() {
     });
   }
 
-  // Auto-show compact DNA Replication timeline bar when user enters the nucleus!
-  const nowInside = distToNucleus < 3.45 && !state.attackType;
+  const nowInside = distToNucleus < 2.55 && !state.attackType;
   if (nowInside !== state.insideNucleusUI) {
     state.insideNucleusUI = nowInside;
     if (nowInside) buildTimelinePills();
     syncTimelineUI();
   }
 
-  if (state.dnaPlaying) {
+  if (state.dnaPlaying && state.insideNucleusUI && !scrubState.isScrubbing) {
     state.dnaTime = (state.dnaTime + dt * nuclearActivity) % DNA_DURATION;
-    if (state.insideNucleusUI) syncTimelineUI();
+    syncTimelineUI();
   }
   const dnaState = evaluateDnaTimeline(state.dnaTime);
-  nuclearMachinery.update(dnaState, elapsed, nuclearActivity, state.labelMode !== "off" && !state.attackType);
+  nuclearMachinery.update(dnaState, elapsed, nuclearActivity, state.labelMode !== "off" && !state.attackType, motionScale);
 
-  // 5. Bilayer Selective Permeability Demo & Living Mitochondria Machinery
+  const animElapsed = motionScale ? elapsed : 0;
   const distToBilayer = camera.position.distanceTo(bilayerDemo.anchor);
-  bilayerDemo.update(elapsed, distToBilayer, state.labelMode !== "off");
+  bilayerDemo.update(animElapsed, distToBilayer, state.labelMode !== "off");
 
   const distToMito = camera.position.distanceTo(heroMitoPos);
-  mitoMachinery.update(dt, elapsed, distToMito, state.labelMode !== "off");
+  mitoMachinery.update(dt, elapsed, distToMito, state.labelMode !== "off", motionScale);
+
+  if (pointerLocked && !following) {
+    camera.getWorldDirection(lookDir);
+    controls.target.copy(camera.position).addScaledVector(lookDir, 4);
+  }
 
   controls.update();
   updateNpcCallouts();
+  updateInteractPrompt();
   renderer.render(scene, camera);
 }
 

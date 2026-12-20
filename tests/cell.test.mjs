@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ORGANELLES, VIRUSES, ZONES, getOrganelleById, getVirusById } from "../src/organelles.js";
 import {
   DNA_DURATION,
+  DNA_START_TIME,
   DNA_STAGES,
   evaluateDnaTimeline,
   evaluateNucleusOpacity,
@@ -10,6 +12,16 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "../src/timelines.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState } from "../src/controlsMath.js";
+
+const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const mainSrc = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+
+function zoneButtonText(zone) {
+  const match = indexHtml.match(new RegExp(`data-zone="${zone}"[^>]*>([^<]+)</button>`));
+  assert.ok(match, `missing zone button ${zone}`);
+  return match[1].trim();
+}
 
 test("All 10 organelles and 4 virus morphologies are complete and colour-blind accessible", () => {
   assert.equal(ORGANELLES.length, 10);
@@ -70,4 +82,66 @@ test("All 5 virus attack timelines (including Bacteriophage syringe) are contigu
     const mid = evaluateVirusAttack(type, spec.duration * 0.5);
     assert.ok(mid.progress >= 0.49 && mid.progress <= 0.51);
   }
+  assert.equal(VIRUS_ATTACK_TIMELINES.polyhedral.stages.length, 6);
+  assert.equal(VIRUS_ATTACK_TIMELINES.spherical.stages.length, 4);
+  assert.equal(VIRUS_ATTACK_TIMELINES.helical.stages.length, 2);
+  assert.equal(VIRUS_ATTACK_TIMELINES.complex.stages.length, 2);
+});
+
+test("HUD zone symbols match organelle glyphs and the membrane is not Golgi", () => {
+  assert.equal(getOrganelleById("membrane").symbol, "◎");
+  assert.equal(getOrganelleById("golgi").symbol, "≡");
+  assert.equal(getOrganelleById("mitochondria").symbol, "⬢");
+  assert.equal(getOrganelleById("nucleus").symbol, "◉");
+  assert.ok(zoneButtonText("bilayer").startsWith("◎"));
+  assert.equal(zoneButtonText("bilayer").includes("≡"), false);
+  assert.ok(zoneButtonText("mitochondrion").includes("⬢"));
+  assert.ok(zoneButtonText("nucleus").includes("◉"));
+  assert.ok(zoneButtonText("viruses").includes(getVirusById("polyhedral").symbol));
+  assert.equal(zoneButtonText("overview").includes("◎"), false);
+  assert.equal(zoneButtonText("overview").includes("≡"), false);
+});
+
+test("DNA playback starts at stage 1, not mid-fork", () => {
+  assert.equal(DNA_START_TIME, 0);
+  assert.equal(evaluateDnaTimeline(DNA_START_TIME).stageIndex, 0);
+  assert.match(mainSrc, /dnaTime:\s*DNA_START_TIME/);
+  assert.doesNotMatch(mainSrc, /dnaTime:\s*46/);
+});
+
+test("Strafe right stays a finite horizontal vector when looking straight up or down", () => {
+  const ahead = safeHorizontalRight([0, 0, -1]);
+  assert.ok(Math.abs(ahead[0] - 1) < 1e-6);
+  assert.ok(Math.abs(ahead[1]) < 1e-6);
+  assert.ok(Math.abs(ahead[2]) < 1e-6);
+
+  for (const forward of [[0, 1, 0], [0, -1, 0], [0, 0.999, 0.01], [0.02, -0.999, 0]]) {
+    const right = safeHorizontalRight(forward);
+    assert.equal(right.length, 3);
+    for (const component of right) assert.ok(Number.isFinite(component));
+    const len = Math.hypot(...right);
+    assert.ok(Math.abs(len - 1) < 1e-6);
+    assert.ok(Math.abs(right[1]) < 1e-6);
+  }
+
+  assert.equal(clampPitch(Math.PI / 2), MAX_PITCH_RAD);
+  assert.equal(clampPitch(-2), -MAX_PITCH_RAD);
+  assert.equal(clampPitch(Number.NaN), 0);
+  assert.ok(MAX_PITCH_RAD < Math.PI / 2);
+});
+
+test("Scrubber flag blocks slider writes while dragging and releases on pointerup or change", () => {
+  const scrub = createScrubState();
+  assert.equal(scrub.shouldWriteSlider(), true);
+  scrub.onPointerDown();
+  assert.equal(scrub.isScrubbing, true);
+  assert.equal(scrub.shouldWriteSlider(), false);
+  scrub.onInput();
+  assert.equal(scrub.shouldWriteSlider(), false);
+  scrub.onPointerUp();
+  assert.equal(scrub.shouldWriteSlider(), true);
+  scrub.onInput();
+  scrub.onChange();
+  assert.equal(scrub.isScrubbing, false);
+  assert.equal(scrub.shouldWriteSlider(), true);
 });
