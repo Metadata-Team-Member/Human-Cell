@@ -8,6 +8,9 @@
 
 export const DNA_DURATION = 90;
 
+/** Stage 1. Playback starts at chromatin unwinding, never mid-fork. */
+export const DNA_START_TIME = 0;
+
 export function clamp01(v) {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
 }

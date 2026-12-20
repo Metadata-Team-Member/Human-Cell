@@ -2,9 +2,9 @@
 
 Interactive 3D eukaryotic human cell explorer hosted at [cell.proteastar.com](https://cell.proteastar.com/).
 
-- **Explore Mode:** Click any of the 10 sculpted 3D organelles to inspect their structure and biological functions (grounded in *Junqueira's Basic Histology*).
-- **DNA Replication:** Open the nuclear envelope to watch Helicase, Primase, DNA Polymerase (leading and lagging Okazaki strands), and DNA Ligase copy the double helix.
-- **Virus Infection:** Trace receptor attachment, endocytosis, microtubule transport, nuclear pore injection, host machinery hijacking, and budding release.
+- **Explore Mode:** Click any of the 10 sculpted 3D organelles to inspect their structure and biological functions (grounded in *Junqueira's Basic Histology*). Click empty space for mouse-look, fly with WASD, and press F to interact.
+- **DNA Replication:** Fly into the nucleus to watch a hexameric helicase, sliding polymerase clamps, and ATP hydrolysis copy the double helix from Stage 1.
+- **Virus Infection:** Trace receptor attachment, endocytosis, dynein transport, nuclear-pore injection, helicase hijacking, and budding release. Viruses in the staging zone shrink to biological scale once an attack begins.
 
 ## Build & Test
 

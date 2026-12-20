@@ -1,8 +1,12 @@
 import * as THREE from "three";
 
 export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
+  const font = "600 28px system-ui, -apple-system, sans-serif";
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = font;
+  const textW = Math.ceil(probe.measureText(text).width);
   const canvas = document.createElement("canvas");
-  canvas.width = 720;
+  canvas.width = Math.max(720, textW + 88);
   canvas.height = 104;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -32,7 +36,7 @@ export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
   ctx.stroke();
 
   ctx.fillStyle = "#eef3fb";
-  ctx.font = "600 28px system-ui, -apple-system, sans-serif";
+  ctx.font = font;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
@@ -41,9 +45,25 @@ export function make3DLabel(text, accentHex = "#63d2c6", scaleX = 1.65) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(scaleX, scaleX * (104 / 720), 1);
+  const widthScale = scaleX * (canvas.width / 720);
+  sprite.scale.set(widthScale, scaleX * (104 / 720), 1);
   sprite.renderOrder = 25;
   return sprite;
+}
+
+export function cloneRig(src) {
+  const rig = src.clone(true);
+  rig.traverse((o) => {
+    if (o.isMesh && o.material) {
+      o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+    }
+  });
+  return rig;
+}
+
+function geometryCenter(mesh) {
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  return mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
 }
 
 // ---------------------------------------------------------------------------
@@ -204,10 +224,24 @@ export function createMitochondriaMachinery(heroPos) {
   group.add(lblSynth, lblMtDna);
 
   let spinPhase = 0;
+  let atpStars = null;
 
-  function update(dt, elapsed, camDistToMito, showLabels) {
+  function mountAtpModel(template) {
+    if (!template) return;
+    atpStars = [];
+    for (let i = 0; i < 8; i++) {
+      const star = cloneRig(template);
+      star.scale.setScalar(0.13);
+      group.add(star);
+      const p3 = star.getObjectByName("Phosphate_3");
+      atpStars.push({ mesh: star, p3, idx: i % turbineOffsets.length, phase: i / 8, angle: i * 1.1 });
+    }
+    for (const a of atps) a.mesh.visible = false;
+  }
+
+  function update(dt, elapsed, camDistToMito, showLabels, motionScale = 1) {
     const proximityBoost = 1.0 + 1.8 * Math.max(0, Math.min(1, (4.5 - camDistToMito) / 2.6));
-    spinPhase += dt * 2.8 * proximityBoost;
+    spinPhase += dt * 2.8 * proximityBoost * motionScale;
 
     for (let i = 0; i < turbines.length; i++) {
       turbines[i].rotation.y = spinPhase + i * 0.9;
@@ -215,7 +249,7 @@ export function createMitochondriaMachinery(heroPos) {
     turbMat.emissiveIntensity = 0.55 + 0.35 * (proximityBoost - 1.0) / 1.8;
 
     for (const p of protons) {
-      const u = (elapsed * 0.48 * (0.7 + 0.3 * proximityBoost) + p.phase) % 1.0;
+      const u = (elapsed * 0.48 * motionScale * (0.7 + 0.3 * proximityBoost) + p.phase) % 1.0;
       const [tx, ty, tz] = turbineOffsets[p.idx];
       p.mesh.position.set(
         tx + Math.cos(u * Math.PI * 2 + p.phase * 6) * 0.10 * (1 - u),
@@ -224,17 +258,23 @@ export function createMitochondriaMachinery(heroPos) {
       );
     }
 
-    for (const a of atps) {
-      const u = (elapsed * 0.34 * (0.7 + 0.3 * proximityBoost) + a.phase) % 1.0;
+    const packets = atpStars || atps;
+    for (const a of packets) {
+      const u = (elapsed * 0.34 * motionScale * (0.7 + 0.3 * proximityBoost) + a.phase) % 1.0;
       const [tx, ty, tz] = turbineOffsets[a.idx];
       a.mesh.position.set(
         tx + Math.cos(a.angle) * u * 0.42,
         ty + 0.10 + u * 0.68,
         tz + Math.sin(a.angle) * u * 0.42
       );
-      const sc = Math.sin(u * Math.PI) * 1.15;
-      a.mesh.scale.setScalar(Math.max(0.01, sc));
-      a.mesh.rotation.y = elapsed * 3.0;
+      const sc = Math.sin(u * Math.PI);
+      if (atpStars) a.mesh.scale.setScalar(0.13 * Math.max(0.35, sc));
+      else a.mesh.scale.setScalar(Math.max(0.01, sc * 1.15));
+      a.mesh.rotation.y = elapsed * 3.0 * motionScale;
+      if (a.p3) {
+        const release = u > 0.42 ? (u - 0.42) / 0.58 : 0;
+        a.p3.position.set(0.22 * release, 0.1 * release, 0);
+      }
     }
 
     const alpha = showLabels ? Math.max(0, Math.min(1, (4.6 - camDistToMito) / 1.8)) : 0;
@@ -244,7 +284,7 @@ export function createMitochondriaMachinery(heroPos) {
     lblMtDna.visible = alpha > 0.03;
   }
 
-  return { group, update };
+  return { group, update, mountAtpModel };
 }
 
 // ---------------------------------------------------------------------------
@@ -263,8 +303,8 @@ export function createNuclearMachinery() {
   group.position.set(0, 0.12, 0);
 
   const numPairs = PAIRS.length;
-  const spanX = 2.05;
-  const baseRadius = 0.24;
+  const spanX = 1.35;
+  const baseRadius = 0.14;
   const turns = 2.3;
 
   const beadGeo = new THREE.SphereGeometry(0.044, 10, 8);
@@ -370,6 +410,71 @@ export function createNuclearMachinery() {
   };
   for (const s of Object.values(labels)) group.add(s);
 
+  let helicaseRig = null;
+  let subunits = [];
+  let pocketCenters = [];
+  let polyRigLead = null;
+  let polyRigLag = null;
+  let atpStars = [];
+  const viral = { active: false, mix: 0 };
+  const viralBeads = [];
+  const viralBeadGeo = new THREE.SphereGeometry(0.03, 8, 6);
+  const viralBeadMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.9 });
+  for (let i = 0; i < 8; i++) {
+    const b = new THREE.Mesh(viralBeadGeo, viralBeadMat);
+    b.visible = false;
+    group.add(b);
+    viralBeads.push(b);
+  }
+  const viralLabel = make3DLabel("⬟ Host Helicase & Polymerase Hijacked — Replicating Viral Genome!", "#fde047", 1.55);
+  group.add(viralLabel);
+
+  function mountMolecularModels(models) {
+    if (!models) return;
+    if (models.dna_helicase_hexamer) {
+      helicaseRig = cloneRig(models.dna_helicase_hexamer);
+      helicaseRig.scale.setScalar(0.4);
+      group.add(helicaseRig);
+      subunits = [];
+      pocketCenters = [];
+      for (let i = 1; i <= 6; i++) {
+        const subunit = helicaseRig.getObjectByName(`Subunit_${i}`);
+        if (subunit) {
+          const center = geometryCenter(subunit);
+          const radial = new THREE.Vector3(0, center.y, center.z);
+          if (radial.lengthSq() < 1e-6) radial.set(0, 1, 0);
+          radial.normalize();
+          subunit.userData.radial = radial;
+          subunits.push(subunit);
+        }
+        const pocket = helicaseRig.getObjectByName(`ATP_Pocket_${i}`);
+        pocketCenters.push(pocket ? geometryCenter(pocket) : null);
+      }
+    }
+    if (models.dna_polymerase_clamp) {
+      polyRigLead = cloneRig(models.dna_polymerase_clamp);
+      polyRigLag = cloneRig(models.dna_polymerase_clamp);
+      polyRigLead.scale.setScalar(0.35);
+      polyRigLag.scale.setScalar(0.35);
+      group.add(polyRigLead, polyRigLag);
+    }
+    if (models.atp_energy_star && helicaseRig) {
+      atpStars = [];
+      for (let i = 0; i < 6; i++) {
+        const star = cloneRig(models.atp_energy_star);
+        star.scale.setScalar(0.16);
+        star.visible = false;
+        group.add(star);
+        atpStars.push({ mesh: star, p3: star.getObjectByName("Phosphate_3"), phase: i / 6 });
+      }
+    }
+  }
+
+  function setViralMode(active, mix = 1) {
+    viral.active = Boolean(active);
+    viral.mix = Math.max(0, Math.min(1, mix));
+  }
+
   const v0 = new THREE.Vector3();
   const v1 = new THREE.Vector3();
   const vMid = new THREE.Vector3();
@@ -394,12 +499,12 @@ export function createNuclearMachinery() {
     sprite.position.set(x, y, z);
   }
 
-  function update(dnaState, elapsed, nuclearActivity, showLabels) {
+  function update(dnaState, elapsed, nuclearActivity, showLabels, motionScale = 1) {
     const forkU = dnaState.forkProgress;
     const forkX = -spanX * 0.5 + spanX * forkU;
     const synthU = dnaState.synthesisProgress;
     const split = dnaState.splitProgress;
-    const spin = elapsed * (0.35 + 0.45 * nuclearActivity);
+    const spin = elapsed * motionScale * (0.35 + 0.45 * nuclearActivity);
 
     matNewA.opacity = Math.min(1, synthU * 1.4);
     matNewB.opacity = Math.min(1, synthU * 1.4);
@@ -469,9 +574,9 @@ export function createNuclearMachinery() {
     topoisomerase.position.set(Math.min(spanX * 0.48, forkX + 0.34), 0, 0);
     topoisomerase.rotation.x = -elapsed * 1.8;
 
-    helicase.visible = st >= 1 && st <= 4 && forkU < 0.98;
+    helicase.visible = !helicaseRig && st >= 1 && st <= 4 && forkU < 0.98;
     helicase.position.set(forkX, 0, 0);
-    helicase.rotation.x = elapsed * 2.4;
+    helicase.rotation.x = elapsed * 2.4 * motionScale;
 
     primase.visible = st === 2;
     primase.position.set(forkX - 0.22, 0.32 * Math.sin(elapsed * 2.4), 0.18);
@@ -483,16 +588,16 @@ export function createNuclearMachinery() {
     primerA.position.set(-spanX * 0.42, 0.38, 0.10);
     primerB.position.set(-spanX * 0.38, -0.38, -0.10);
 
-    const showPoly = st === 3 || st === 4;
+    const showPoly = (st === 3 || st === 4 || viral.active) && !polyRigLead;
     const leadX = -spanX * 0.5 + spanX * Math.min(0.95, synthU * 1.02);
     const lagX = -spanX * 0.5 + spanX * Math.min(0.92, Math.max(0.05, synthU * 0.94));
     polyLead.visible = showPoly;
-    polyLead.position.set(leadX, 0.40, 0.14);
-    polyLead.rotation.z = elapsed * 2.0;
+    polyLead.position.set(leadX, 0.28, 0.08);
+    polyLead.rotation.z = elapsed * 2.0 * motionScale;
 
     polyLag.visible = showPoly;
-    polyLag.position.set(lagX, -0.40, -0.14);
-    polyLag.rotation.z = -elapsed * 2.0;
+    polyLag.position.set(lagX, -0.28, -0.08);
+    polyLag.rotation.z = -elapsed * 2.0 * motionScale;
 
     ligase.visible = st === 4;
     const ligX = -spanX * 0.18 + spanX * 0.52 * dnaState.ligaseProgress;
@@ -500,15 +605,15 @@ export function createNuclearMachinery() {
     ligase.rotation.x = elapsed * 3.0;
 
     // RNA Polymerase II spooling mRNA toward nuclear pore
-    rnaPol.rotation.y = elapsed * (0.8 + nuclearActivity);
+    rnaPol.rotation.y = elapsed * motionScale * (0.8 + nuclearActivity);
     for (let i = 0; i < mrnaBeads.length; i++) {
-      const u = ((elapsed * 0.30 * nuclearActivity) + i * 0.085) % 1.0;
+      const u = ((elapsed * 0.30 * motionScale * Math.max(viral.active ? 1 : nuclearActivity, 0.15)) + i * 0.085) % 1.0;
       mrnaBeads[i].position.set(
-        -0.35 + u * 1.65,
-        -0.58 + Math.sin(u * Math.PI * 3) * 0.10 + u * 0.15,
-        0.52 + u * 0.55
+        -0.25 + u * 1.15,
+        -0.42 + Math.sin(u * Math.PI * 3) * 0.06 + u * 0.1,
+        0.28 + u * 0.38
       );
-      mrnaBeads[i].scale.setScalar(Math.sin(u * Math.PI) * 1.1);
+      mrnaBeads[i].scale.setScalar(Math.sin(u * Math.PI) * (viral.active ? 1.25 : 1.1));
     }
 
     // Labels appear cleanly ONLY when user is inside/close to nucleus (nuclearActivity > 0.65)
@@ -516,11 +621,76 @@ export function createNuclearMachinery() {
     setLbl(labels.topo, insideAlpha * (st === 0 ? 0.95 : 0), topoisomerase.position.x, 0.55, 0.15);
     setLbl(labels.helicase, insideAlpha * (st === 1 || st === 2 ? 0.95 : 0), forkX, 0.52, 0.18);
     setLbl(labels.primase, insideAlpha * (st === 2 ? 0.95 : 0), forkX - 0.25, -0.58, 0.18);
-    setLbl(labels.leading, insideAlpha * (st === 3 ? 0.95 : 0), leadX, 0.78, 0.12);
-    setLbl(labels.lagging, insideAlpha * (st === 3 ? 0.95 : 0), lagX, -0.78, 0.12);
-    setLbl(labels.ligase, insideAlpha * (st === 4 ? 0.95 : 0), ligX, -0.78, 0.12);
-    setLbl(labels.rnapol, insideAlpha * 0.90, 0.35, -0.82, 0.85);
+    setLbl(labels.leading, insideAlpha * (st === 3 ? 0.95 : 0), leadX, 0.52, 0.08);
+    setLbl(labels.lagging, insideAlpha * (st === 3 ? 0.95 : 0), lagX, -0.52, 0.08);
+    setLbl(labels.ligase, insideAlpha * (st === 4 ? 0.95 : 0), ligX, -0.52, 0.08);
+    setLbl(labels.rnapol, insideAlpha * (viral.active ? 0 : 0.90), 0.2, -0.55, 0.45);
+
+    if (helicaseRig) {
+      const showH = viral.active || (forkU > 0.04 && forkU < 0.995);
+      helicaseRig.visible = showH;
+      helicaseRig.position.set(forkX, 0, 0);
+      helicaseRig.rotation.set(0, 0, 0);
+      const step = subunits.length ? Math.floor(elapsed * 2.1 * Math.max(motionScale, viral.active ? 1 : 0.35)) % subunits.length : 0;
+      subunits.forEach((subunit, i) => {
+        const active = i === step && showH;
+        const mag = active ? 0.14 + 0.05 * Math.sin(elapsed * 18) : 0;
+        const radial = subunit.userData.radial;
+        subunit.position.set(radial.x * mag, radial.y * mag, radial.z * mag);
+        if (subunit.material && subunit.material.emissiveIntensity !== undefined) {
+          subunit.material.emissiveIntensity = active ? 0.95 : viral.active ? 0.55 : 0.26;
+        }
+      });
+      helicaseRig.updateMatrixWorld(true);
+      for (let i = 0; i < atpStars.length; i++) {
+        const star = atpStars[i];
+        const pocket = pocketCenters[i];
+        star.mesh.visible = showH && Boolean(pocket);
+        if (!pocket) continue;
+        const target = pocket.clone().multiplyScalar(0.4);
+        target.x += forkX;
+        const cycle = (elapsed * 0.62 * Math.max(motionScale, 0.35) + star.phase) % 1;
+        const approach = cycle < 0.46 ? 1 - cycle / 0.46 : 0;
+        const outward = pocket.clone();
+        outward.x = 0;
+        if (outward.lengthSq() < 1e-6) outward.set(0, 1, 0);
+        outward.normalize();
+        star.mesh.position.copy(target);
+        star.mesh.position.x += 0.22 * approach;
+        star.mesh.position.y += outward.y * 0.12 * approach;
+        star.mesh.position.z += outward.z * 0.12 * approach;
+        const release = cycle > 0.7 ? (cycle - 0.7) / 0.3 : 0;
+        if (star.p3) star.p3.position.set(0.28 * release, 0.1 * release, 0.04 * release);
+        const pocketMesh = helicaseRig.getObjectByName(`ATP_Pocket_${i + 1}`);
+        if (pocketMesh && pocketMesh.material && pocketMesh.material.emissiveIntensity !== undefined) {
+          pocketMesh.material.emissiveIntensity = cycle > 0.46 && cycle < 0.74 ? 1.35 : 0.72;
+        }
+      }
+    }
+
+    const showMolPoly = Boolean(polyRigLead) && (st === 3 || st === 4 || viral.active);
+    if (polyRigLead) {
+      polyRigLead.visible = showMolPoly;
+      polyRigLag.visible = showMolPoly;
+      polyRigLead.position.set(leadX, 0.16, 0.04);
+      polyRigLag.position.set(lagX, -0.16, -0.04);
+      polyRigLead.rotation.set(0, 0, 0.2);
+      polyRigLag.rotation.set(0, Math.PI, -0.2);
+    }
+
+    const showViralDna = viral.active && viral.mix > 0.05;
+    for (let i = 0; i < viralBeads.length; i++) {
+      const bead = viralBeads[i];
+      bead.visible = showViralDna;
+      if (!bead.visible) continue;
+      const u = (elapsed * 0.4 * Math.max(motionScale, 0.45) + i * 0.11) % 1;
+      bead.position.set(forkX + 0.48 - u * 0.62, Math.sin(u * 8 + i) * 0.045, Math.cos(u * 8 + i) * 0.045);
+      bead.scale.setScalar(0.7 + 0.5 * Math.sin(u * Math.PI));
+    }
+    viralLabel.visible = viral.active && showLabels;
+    viralLabel.material.opacity = viral.active ? 0.96 : 0;
+    viralLabel.position.set(forkX, 0.62, 0.02);
   }
 
-  return { group, update };
+  return { group, update, mountMolecularModels, setViralMode };
 }

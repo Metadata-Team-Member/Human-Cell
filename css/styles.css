@@ -378,7 +378,94 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 }
 .controls-bar strong { color: var(--text); }
 
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid rgba(238, 243, 251, 0.9);
+  border-radius: 50%;
+  background:
+    linear-gradient(#eef3fb, #eef3fb) center / 1px 8px no-repeat,
+    linear-gradient(#eef3fb, #eef3fb) center / 8px 1px no-repeat;
+  pointer-events: none;
+  z-index: 12;
+}
+.crosshair[hidden],
+.lock-hint[hidden],
+.interact-prompt[hidden] { display: none; }
+
+.lock-hint,
+.interact-prompt {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  z-index: 13;
+  pointer-events: none;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: rgba(10, 18, 36, 0.82);
+  border: 1px solid rgba(94, 234, 212, 0.45);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.lock-hint { top: calc(50% + 18px); }
+.interact-prompt { top: calc(50% + 48px); max-width: min(440px, calc(100vw - 28px)); text-align: center; }
+
+.touch-controls {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .controls-bar { display: none; }
   .hud-zones { order: 3; width: 100%; justify-content: center; }
+  .touch-controls {
+    display: flex;
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 30;
+    justify-content: space-between;
+    align-items: end;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .touch-pad, .touch-actions {
+    display: grid;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  .touch-pad {
+    grid-template-columns: repeat(3, 46px);
+    grid-template-areas:
+      ". up ."
+      "left down right";
+  }
+  .touch-pad [data-fly="w"] { grid-area: up; }
+  .touch-pad [data-fly="a"] { grid-area: left; }
+  .touch-pad [data-fly="s"] { grid-area: down; }
+  .touch-pad [data-fly="d"] { grid-area: right; }
+  .touch-actions { grid-template-columns: repeat(3, minmax(46px, auto)); }
+  .touch-btn {
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    min-width: 46px;
+    min-height: 46px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(13, 22, 42, 0.88);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .touch-btn-go {
+    border-color: rgba(94, 234, 212, 0.55);
+    color: var(--teal);
+  }
 }
