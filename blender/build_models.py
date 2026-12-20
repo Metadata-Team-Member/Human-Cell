@@ -785,8 +785,166 @@ def build_virus_complex():
     export_glb("virus_complex.glb")
 
 
+
+
+# ---------------------------------------------------------------------------
+# 17. Anatomically Accurate 6-Subunit Hexameric DNA Helicase (v3)
+#     Local X axis = DNA translocation pore (dsDNA enters +X, ssDNA splits -X)
+#     Child meshes: Subunit_1..6, ATP_Pocket_1..6, Central_Pore_Collar
+# ---------------------------------------------------------------------------
+def add_smooth_chain(bm, points, radii, segs=12):
+    """Connect 3D points with smooth tapered cylinders and spherical joints (zero twist!)."""
+    for i, (p, r) in enumerate(zip(points, radii)):
+        add_icosphere(bm, radius=r, center=p, subdivisions=2)
+        if i < len(points) - 1:
+            p0 = Vector(p)
+            p1 = Vector(points[i + 1])
+            dv = p1 - p0
+            dist = dv.length
+            if dist > 1e-4:
+                mid = (p0 + p1) * 0.5
+                rot_q = Vector((0, 0, 1)).rotation_difference(dv.normalized())
+                m = Matrix.Translation(mid) @ rot_q.to_matrix().to_4x4()
+                bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r, radius2=radii[i + 1], depth=dist, matrix=m)
+
+
+def build_dna_helicase_hexamer():
+    reset_scene()
+    subunit_colors = [
+        ("Subunit_1", "#3b82f6", "#1d4ed8"),  # Blue
+        ("Subunit_2", "#4ade80", "#15803d"),  # Green
+        ("Subunit_3", "#fb923c", "#c2410c"),  # Orange
+        ("Subunit_4", "#facc15", "#ca8a04"),  # Yellow
+        ("Subunit_5", "#2dd4bf", "#0f766e"),  # Teal
+        ("Subunit_6", "#f43f5e", "#be123c"),  # Coral-Rose
+    ]
+    mat_pocket = make_mat("ATPPocketGlow", "#fde047", roughness=0.24, metallic=0.14, emission="#f59e0b", emission_strength=0.72)
+    mat_collar = make_mat("CentralPoreCollar", "#a78bfa", roughness=0.30, metallic=0.12, emission="#6d28d9", emission_strength=0.36)
+
+    major_r = 0.28
+    for idx, (name, base_hex, em_hex) in enumerate(subunit_colors):
+        mat = make_mat(f"{name}_Mat", base_hex, roughness=0.30, metallic=0.06, emission=em_hex, emission_strength=0.26)
+        bm = bmesh.new()
+        a0 = idx * (2.0 * math.pi / 6.0)
+        # Sculpt a plump, smooth organic kidney-bean protein lobe sweeping ~52 degrees around the ring
+        pts = []
+        rads = []
+        for k in range(7):
+            u = k / 6.0
+            ang = a0 + (u - 0.5) * 0.88
+            r = major_r + 0.030 * math.sin(u * math.pi)
+            x = 0.035 * math.sin((u - 0.5) * math.pi)
+            pts.append((x, r * math.cos(ang), r * math.sin(ang)))
+            rads.append(0.072 + 0.046 * math.sin(u * math.pi))
+        add_smooth_chain(bm, pts, rads, segs=14)
+
+        # Inner DNA-gripping beta-hairpin claw reaching smoothly toward central pore
+        claw_pts = [
+            (0.02, (major_r - 0.03) * math.cos(a0), (major_r - 0.03) * math.sin(a0)),
+            (-0.04, 0.175 * math.cos(a0 + 0.14), 0.175 * math.sin(a0 + 0.14)),
+            (-0.08, 0.142 * math.cos(a0 + 0.24), 0.142 * math.sin(a0 + 0.24)),
+        ]
+        add_smooth_chain(bm, claw_pts, [0.044, 0.034, 0.026], segs=10)
+        add_mesh_obj(name, bm, mat, smooth=True)
+
+        # Recessed glowing ATP-binding cleft at the interface between Subunit_i and Subunit_(i+1)
+        a_int = a0 + (math.pi / 6.0)
+        bm_p = bmesh.new()
+        p_center = (0.04, (major_r + 0.055) * math.cos(a_int), (major_r + 0.055) * math.sin(a_int))
+        add_icosphere(bm_p, radius=0.046, center=p_center, subdivisions=2)
+        add_mesh_obj(f"ATP_Pocket_{idx + 1}", bm_p, mat_pocket, smooth=True)
+
+    # Central axial pore guide collar (in YZ plane, axis along local X)
+    bm_col = bmesh.new()
+    m_yz = Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
+    add_torus(bm_col, major_r=0.145, minor_r=0.024, major_segs=24, minor_segs=8, matrix=m_yz)
+    add_mesh_obj("Central_Pore_Collar", bm_col, mat_collar, smooth=True)
+    export_glb("dna_helicase_hexamer.glb")
+
+
+# ---------------------------------------------------------------------------
+# 18. Anatomically Accurate DNA Polymerase III + Sliding Beta-Clamp (v3)
+#     Local X axis = DNA strand axis passing through Sliding_Beta_Clamp
+#     Child meshes: Sliding_Beta_Clamp, Catalytic_Palm_Fingers_Thumb
+# ---------------------------------------------------------------------------
+def build_dna_polymerase_clamp():
+    reset_scene()
+    mat_clamp = make_mat("BetaClampMat", "#2dd4bf", roughness=0.28, metallic=0.12, emission="#0f766e", emission_strength=0.34)
+    mat_core = make_mat("PolyCoreMat", "#38bdf8", roughness=0.30, metallic=0.08, emission="#0369a1", emission_strength=0.34)
+
+    bm_cl = bmesh.new()
+    m_yz = Matrix.Translation((0.12, 0.0, 0.0)) @ Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
+    add_torus(bm_cl, major_r=0.175, minor_r=0.056, major_segs=24, minor_segs=10, matrix=m_yz)
+    add_icosphere(bm_cl, radius=0.068, center=(0.12, 0.18, 0.0), subdivisions=2)
+    add_icosphere(bm_cl, radius=0.068, center=(0.12, -0.18, 0.0), subdivisions=2)
+    add_mesh_obj("Sliding_Beta_Clamp", bm_cl, mat_clamp, smooth=True)
+
+    # Smooth C-shaped Catalytic Core (Palm, Fingers, Thumb) with zero twist!
+    bm_core = bmesh.new()
+    add_uv_sphere(bm_core, radius=0.125, center=(-0.10, 0.0, -0.12), segs=18, rings=12, scale=(1.32, 1.05, 0.72))
+    add_smooth_chain(bm_core, [(-0.08, 0.08, -0.08), (-0.10, 0.17, 0.04), (-0.10, 0.11, 0.15), (-0.10, 0.01, 0.18)], [0.062, 0.064, 0.058, 0.052], segs=12)
+    add_smooth_chain(bm_core, [(-0.12, -0.08, -0.08), (-0.14, -0.16, 0.03), (-0.12, -0.10, 0.13)], [0.058, 0.060, 0.050], segs=12)
+    add_smooth_chain(bm_core, [(-0.02, 0.0, -0.12), (0.06, 0.0, -0.15), (0.12, 0.0, -0.17)], [0.038, 0.036, 0.036], segs=10)
+    add_mesh_obj("Catalytic_Palm_Fingers_Thumb", bm_core, mat_core, smooth=True)
+    export_glb("dna_polymerase_clamp.glb")
+
+
+# ---------------------------------------------------------------------------
+# 19. ATP Energy Starburst + Triphosphate Chain (v3)
+#     Child meshes: ATP_Core, Phosphate_1, Phosphate_2, Phosphate_3
+# ---------------------------------------------------------------------------
+def build_atp_energy_star():
+    reset_scene()
+    mat_core = make_mat("ATPCoreGlow", "#fde047", roughness=0.20, metallic=0.12, emission="#f59e0b", emission_strength=0.85)
+    mat_phos = make_mat("PhosphateMat", "#fb923c", roughness=0.24, metallic=0.14, emission="#ea580c", emission_strength=0.65)
+
+    bm_c = bmesh.new()
+    bmesh.ops.create_icosphere(bm_c, subdivisions=1, radius=0.115)
+    for v in list(bm_c.verts):
+        normal = v.co.normalized()
+        rot_q = Vector((0, 0, 1)).rotation_difference(normal)
+        m = Matrix.Translation(normal * 0.11) @ rot_q.to_matrix().to_4x4()
+        bmesh.ops.create_cone(bm_c, cap_ends=True, cap_tris=False, segments=6, radius1=0.038, radius2=0.004, depth=0.085, matrix=m @ Matrix.Translation((0, 0, 0.035)))
+    add_mesh_obj("ATP_Core", bm_c, mat_core, smooth=False)
+
+    for i, x_pos in enumerate((0.18, 0.28, 0.38), start=1):
+        bm_p = bmesh.new()
+        add_icosphere(bm_p, radius=0.044, center=(x_pos, 0.0, 0.0), subdivisions=2)
+        add_mesh_obj(f"Phosphate_{i}", bm_p, mat_phos, smooth=True)
+    export_glb("atp_energy_star.glb")
+
+
+# ---------------------------------------------------------------------------
+# 20. Cytoplasmic Dynein Motor Protein (v3)
+#     Walks along microtubule (-Y in glTF = -Z in Blender), carries cargo at +Y (+Z in Blender)
+#     Child meshes: Motor_Head_Left, Motor_Head_Right, Stalk_Left, Stalk_Right, Cargo_Tail_Complex
+# ---------------------------------------------------------------------------
+def build_dynein_motor():
+    reset_scene()
+    mat_head = make_mat("DyneinHeadMat", "#4ade80", roughness=0.28, metallic=0.12, emission="#15803d", emission_strength=0.45)
+    mat_stalk = make_mat("DyneinStalkMat", "#2dd4bf", roughness=0.30, metallic=0.14, emission="#0f766e", emission_strength=0.40)
+    mat_tail = make_mat("DyneinTailMat", "#38bdf8", roughness=0.30, metallic=0.12, emission="#0284c7", emission_strength=0.38)
+
+    for side, y_b in (("Left", -0.13), ("Right", 0.13)):
+        bm_h = bmesh.new()
+        m_h = Matrix.Translation((0.0, y_b, -0.14)) @ Euler((math.pi / 2.0, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+        add_torus(bm_h, major_r=0.088, minor_r=0.042, major_segs=18, minor_segs=8, matrix=m_h)
+        add_mesh_obj(f"Motor_Head_{side}", bm_h, mat_head, smooth=True)
+
+        bm_s = bmesh.new()
+        x_step = 0.05 if side == "Left" else -0.05
+        add_smooth_chain(bm_s, [(0.0, y_b, -0.22), (x_step * 0.6, y_b * 0.9, -0.32), (x_step, y_b * 0.85, -0.40)], [0.022, 0.020, 0.038], segs=10)
+        add_mesh_obj(f"Stalk_{side}", bm_s, mat_stalk, smooth=True)
+
+    bm_t = bmesh.new()
+    add_smooth_chain(bm_t, [(0.0, -0.13, -0.05), (0.0, -0.06, 0.10), (0.0, 0.0, 0.24)], [0.032, 0.030, 0.034], segs=10)
+    add_smooth_chain(bm_t, [(0.0, 0.13, -0.05), (0.0, 0.06, 0.10), (0.0, 0.0, 0.24)], [0.032, 0.030, 0.034], segs=10)
+    add_torus(bm_t, major_r=0.14, minor_r=0.034, major_segs=18, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, 0.26)))
+    add_mesh_obj("Cargo_Tail_Complex", bm_t, mat_tail, smooth=True)
+    export_glb("dynein_motor.glb")
+
+
 def main():
-    # Clean old v1 glbs that were replaced
     for old in ("nucleus_lower.glb", "nucleus_lid.glb", "mitochondrion.glb", "virus_particle.glb", "virus_capsid.glb"):
         p = OUT / old
         if p.exists():
@@ -806,8 +964,12 @@ def main():
     build_virus_polyhedral()
     build_virus_spherical()
     build_virus_complex()
+    build_dna_helicase_hexamer()
+    build_dna_polymerase_clamp()
+    build_atp_energy_star()
+    build_dynein_motor()
     total_kb = sum(p.stat().st_size for p in OUT.glob("*.glb")) / 1024.0
-    print(f"All 16 v2 GLB models built successfully. Total payload: {total_kb:.1f} KB")
+    print(f"All 20 v3 GLB models built successfully. Total payload: {total_kb:.1f} KB")
 
 
 if __name__ == "__main__":
