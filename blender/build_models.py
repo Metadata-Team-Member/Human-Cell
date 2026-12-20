@@ -944,6 +944,231 @@ def build_dynein_motor():
     export_glb("dynein_motor.glb")
 
 
+
+# ---------------------------------------------------------------------------
+# 21. Human 80S Ribosome Translating mRNA + tRNAs + Polypeptide (v3 Trio)
+#     Local X axis = mRNA strand, +Y = 60S Large Subunit & polypeptide exit, -Y = 40S Small Subunit
+#     Child meshes: Subunit_60S_Large, Subunit_40S_Small, mRNA_Strand,
+#                   tRNA_A_Site, tRNA_P_Site, tRNA_E_Site, Nascent_Polypeptide
+# ---------------------------------------------------------------------------
+def build_ribosome_translation():
+    reset_scene()
+    mat_60s = make_mat("Ribosome60S", "#fb7185", roughness=0.34, metallic=0.06, emission="#be123c", emission_strength=0.26)
+    mat_40s = make_mat("Ribosome40S", "#38bdf8", roughness=0.34, metallic=0.06, emission="#0369a1", emission_strength=0.26)
+    mat_mrna = make_mat("mRNAStrand", "#fbbf24", roughness=0.26, metallic=0.08, emission="#d97706", emission_strength=0.58)
+    mat_trna_e = make_mat("tRNA_E_Mat", "#a78bfa", roughness=0.28, metallic=0.08, emission="#6d28d9", emission_strength=0.45)
+    mat_trna_p = make_mat("tRNA_P_Mat", "#4ade80", roughness=0.28, metallic=0.08, emission="#15803d", emission_strength=0.50)
+    mat_trna_a = make_mat("tRNA_A_Mat", "#2dd4bf", roughness=0.28, metallic=0.08, emission="#0f766e", emission_strength=0.48)
+    mat_poly = make_mat("PolypeptideMat", "#fde047", roughness=0.24, metallic=0.10, emission="#f59e0b", emission_strength=0.62)
+
+    # Note: Blender +Z -> glTF +Y (up), Blender -Y -> glTF +Z (front)
+    # 1. Subunit_60S_Large (upper domed crown + central protuberance + L1/P shoulders, open slightly in front so tRNAs are visible!)
+    bm_60 = bmesh.new()
+    # Main back/top body lobes
+    add_uv_sphere(bm_60, radius=0.26, center=(0.0, 0.10, 0.22), segs=22, rings=14, scale=(1.42, 0.85, 0.92))
+    # Central protuberance crown at top
+    add_uv_sphere(bm_60, radius=0.13, center=(0.0, 0.08, 0.42), segs=16, rings=10, scale=(1.05, 0.88, 0.95))
+    # Left (L1) & Right (P-stalk) shoulders
+    add_uv_sphere(bm_60, radius=0.14, center=(-0.30, 0.02, 0.26), segs=16, rings=10, scale=(0.95, 0.85, 1.15))
+    add_uv_sphere(bm_60, radius=0.13, center=(0.32, 0.04, 0.24), segs=16, rings=10, scale=(1.10, 0.80, 0.92))
+    # Polypeptide exit tunnel collar at top-back
+    add_torus(bm_60, major_r=0.068, minor_r=0.022, major_segs=16, minor_segs=8, matrix=Matrix.Translation((0.0, 0.08, 0.49)))
+    add_mesh_obj("Subunit_60S_Large", bm_60, mat_60s, smooth=True)
+
+    # 2. Subunit_40S_Small (lower decoding cradle with head/beak & body)
+    bm_40 = bmesh.new()
+    add_uv_sphere(bm_40, radius=0.20, center=(-0.05, 0.06, -0.20), segs=20, rings=12, scale=(1.55, 0.92, 0.72))
+    add_uv_sphere(bm_40, radius=0.13, center=(0.24, -0.02, -0.15), segs=16, rings=10, scale=(1.12, 0.88, 0.82))
+    add_uv_sphere(bm_40, radius=0.12, center=(-0.26, 0.02, -0.16), segs=16, rings=10, scale=(0.95, 0.88, 0.85))
+    add_mesh_obj("Subunit_40S_Small", bm_40, mat_40s, smooth=True)
+
+    # 3. mRNA_Strand threading cleanly along local X axis (-0.68 to +0.68) with codon base teeth
+    bm_m = bmesh.new()
+    m_pts = [(-0.66 + 1.32 * (k / 14.0), -0.08 + 0.03 * math.sin(k * 0.7), -0.04 + 0.015 * math.cos(k * 0.9)) for k in range(15)]
+    add_smooth_chain(bm_m, m_pts, [0.024] * len(m_pts), segs=8)
+    for k in range(1, 14):
+        px, py, pz = m_pts[k]
+        add_icosphere(bm_m, radius=0.022, center=(px, py - 0.02, pz + 0.032), subdivisions=1)
+    add_mesh_obj("mRNA_Strand", bm_m, mat_mrna, smooth=True)
+
+    # 4. Three L-shaped tRNAs (E-site left, P-site middle, A-site right) bridging mRNA up into 60S!
+    for name, x_off, mat_t in (("tRNA_E_Site", -0.15, mat_trna_e), ("tRNA_P_Site", 0.0, mat_trna_p), ("tRNA_A_Site", 0.15, mat_trna_a)):
+        bm_t = bmesh.new()
+        pts = [
+            (x_off, -0.08, -0.01),   # anticodon loop touching mRNA
+            (x_off, -0.11, 0.09),    # vertical stem
+            (x_off + 0.02, -0.08, 0.18),  # elbow
+            (x_off + 0.04, 0.01, 0.22),   # acceptor arm entering 60S PTC
+        ]
+        add_smooth_chain(bm_t, pts, [0.030, 0.028, 0.032, 0.026], segs=10)
+        add_mesh_obj(name, bm_t, mat_t, smooth=True)
+
+    # 5. Nascent_Polypeptide emerging from top exit tunnel (+Z in Blender = +Y in glTF)
+    bm_p = bmesh.new()
+    p_pts = []
+    for k in range(10):
+        t = k / 9.0
+        px = 0.02 + 0.16 * math.sin(t * math.pi * 1.4)
+        py = 0.08 - 0.10 * t + 0.04 * math.cos(t * math.pi * 2.2)
+        pz = 0.44 + t * 0.42
+        p_pts.append((px, py, pz))
+    add_smooth_chain(bm_p, p_pts, [0.034] * len(p_pts), segs=10)
+    add_mesh_obj("Nascent_Polypeptide", bm_p, mat_poly, smooth=True)
+    export_glb("ribosome_translation.glb")
+
+
+# ---------------------------------------------------------------------------
+# 22. Mitochondrial ATP Synthase (F0/F1 Rotary Motor) (v3 Trio)
+#     Local Y axis = rotary axis (F0 c-ring at -Y, F1 catalytic head at +Y)
+#     Child meshes: F0_C_Ring_Rotor, F0_A_Subunit_Channel, Central_Gamma_Stalk,
+#                   Peripheral_Stator_Arm, F1_Alpha_1..3, F1_Beta_1..3, OSCP_Crown_Cap
+# ---------------------------------------------------------------------------
+def build_atp_synthase():
+    reset_scene()
+    mat_cring = make_mat("F0CRingMat", "#2dd4bf", roughness=0.28, metallic=0.14, emission="#0f766e", emission_strength=0.38)
+    mat_asub = make_mat("F0ASubunitMat", "#818cf8", roughness=0.32, metallic=0.10, emission="#4338ca", emission_strength=0.32)
+    mat_gamma = make_mat("GammaStalkMat", "#fde047", roughness=0.24, metallic=0.14, emission="#ca8a04", emission_strength=0.58)
+    mat_stator = make_mat("StatorArmMat", "#38bdf8", roughness=0.30, metallic=0.14, emission="#0369a1", emission_strength=0.34)
+    mat_alpha = make_mat("F1AlphaMat", "#fbbf24", roughness=0.30, metallic=0.08, emission="#b45309", emission_strength=0.28)
+    mat_beta = make_mat("F1BetaMat", "#fb923c", roughness=0.28, metallic=0.08, emission="#c2410c", emission_strength=0.34)
+    mat_oscp = make_mat("OSCPCapMat", "#a78bfa", roughness=0.28, metallic=0.12, emission="#6d28d9", emission_strength=0.38)
+
+    # 1. F0_C_Ring_Rotor: 8 transmembrane c-subunit helices in a vertical rotor cylinder (Blender Z = -0.46..-0.18)
+    bm_cr = bmesh.new()
+    c_rad = 0.145
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        cx, cy = c_rad * math.cos(a), c_rad * math.sin(a)
+        add_smooth_chain(bm_cr, [(cx, cy, -0.44), (cx, cy, -0.20)], [0.042, 0.042], segs=10)
+    add_torus(bm_cr, major_r=c_rad, minor_r=0.022, major_segs=20, minor_segs=6, matrix=Matrix.Translation((0, 0, -0.44)))
+    add_torus(bm_cr, major_r=c_rad, minor_r=0.022, major_segs=20, minor_segs=6, matrix=Matrix.Translation((0, 0, -0.20)))
+    add_mesh_obj("F0_C_Ring_Rotor", bm_cr, mat_cring, smooth=True)
+
+    # 2. F0_A_Subunit_Channel (proton half-channel housing beside the c-ring at +X)
+    bm_a = bmesh.new()
+    add_uv_sphere(bm_a, radius=0.11, center=(0.25, 0.0, -0.32), segs=16, rings=12, scale=(0.82, 1.15, 1.35))
+    add_mesh_obj("F0_A_Subunit_Channel", bm_a, mat_asub, smooth=True)
+
+    # 3. Central_Gamma_Stalk (asymmetric spinning central axle rising from c-ring into F1 head!)
+    bm_g = bmesh.new()
+    add_smooth_chain(bm_g, [(0.0, 0.0, -0.20), (0.03, 0.02, -0.04), (-0.02, 0.03, 0.12), (0.0, 0.0, 0.30)], [0.068, 0.046, 0.044, 0.038], segs=12)
+    add_mesh_obj("Central_Gamma_Stalk", bm_g, mat_gamma, smooth=True)
+
+    # 4. Peripheral_Stator_Arm (arcs from F0 a-subunit up outside the F1 head to the OSCP cap!)
+    bm_st = bmesh.new()
+    st_pts = [
+        (0.26, 0.0, -0.22),
+        (0.35, 0.0, -0.02),
+        (0.37, 0.0, 0.22),
+        (0.30, 0.0, 0.42),
+        (0.10, 0.0, 0.49),
+    ]
+    add_smooth_chain(bm_st, st_pts, [0.036, 0.032, 0.032, 0.034, 0.038], segs=10)
+    add_mesh_obj("Peripheral_Stator_Arm", bm_st, mat_stator, smooth=True)
+
+    # 5. F1 Catalytic Crown: alternating 3 Alpha (F1_Alpha_1..3) and 3 Beta (F1_Beta_1..3) subunits!
+    crown_r = 0.185
+    for k in range(6):
+        a = k * (2.0 * math.pi / 6.0)
+        is_alpha = (k % 2 == 0)
+        idx = (k // 2) + 1
+        name = f"F1_Alpha_{idx}" if is_alpha else f"F1_Beta_{idx}"
+        mat_s = mat_alpha if is_alpha else mat_beta
+        bm_s = bmesh.new()
+        cx, cy = crown_r * math.cos(a), crown_r * math.sin(a)
+        add_smooth_chain(bm_s, [(cx * 0.88, cy * 0.88, 0.14), (cx * 1.08, cy * 1.08, 0.28), (cx * 0.82, cy * 0.82, 0.42)], [0.072, 0.098, 0.072], segs=12)
+        add_mesh_obj(name, bm_s, mat_s, smooth=True)
+
+    # 6. OSCP_Crown_Cap locking the peripheral stator onto the top of the F1 head
+    bm_o = bmesh.new()
+    add_uv_sphere(bm_o, radius=0.095, center=(0.0, 0.0, 0.49), segs=16, rings=10, scale=(1.25, 1.25, 0.65))
+    add_mesh_obj("OSCP_Crown_Cap", bm_o, mat_oscp, smooth=True)
+    export_glb("atp_synthase.glb")
+
+
+# ---------------------------------------------------------------------------
+# 23. Human Octagonal Nuclear Pore Complex (NPC) (v3 Trio)
+#     Local Y axis = pore transport axis (+Y Cytoplasmic Filaments, -Y Nuclear Basket)
+#     Child meshes: NPC_Cytoplasmic_Ring, NPC_Inner_Scaffold_Ring, NPC_Nuclear_Ring,
+#                   NPC_Cytoplasmic_Filaments, NPC_FG_Channel_Mesh, NPC_Nuclear_Basket
+# ---------------------------------------------------------------------------
+def build_nuclear_pore_complex():
+    reset_scene()
+    mat_cyto = make_mat("NPCCytoRing", "#c4b5fd", roughness=0.28, metallic=0.12, emission="#7c3aed", emission_strength=0.34)
+    mat_inner = make_mat("NPCInnerScaffold", "#818cf8", roughness=0.30, metallic=0.14, emission="#4338ca", emission_strength=0.34)
+    mat_nuc = make_mat("NPCNuclearRing", "#a78bfa", roughness=0.30, metallic=0.12, emission="#6d28d9", emission_strength=0.34)
+    mat_fil = make_mat("NPCCytoFilaments", "#5eead4", roughness=0.24, metallic=0.10, emission="#14b8a6", emission_strength=0.52)
+    mat_fg = make_mat("NPCFGMesh", "#67e8f9", roughness=0.20, metallic=0.05, emission="#06b6d4", emission_strength=0.45, alpha=0.36)
+    mat_bask = make_mat("NPCNuclearBasket", "#f472b6", roughness=0.28, metallic=0.12, emission="#db2777", emission_strength=0.42)
+
+    r_outer = 0.42
+    r_inner = 0.28
+
+    # 1. NPC_Cytoplasmic_Ring (8-fold symmetric outer ring at Blender Z = +0.11 -> glTF +Y)
+    bm_cr = bmesh.new()
+    add_torus(bm_cr, major_r=r_outer, minor_r=0.048, major_segs=32, minor_segs=8, matrix=Matrix.Translation((0, 0, 0.11)))
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        add_icosphere(bm_cr, radius=0.072, center=(r_outer * math.cos(a), r_outer * math.sin(a), 0.12), subdivisions=2)
+    add_mesh_obj("NPC_Cytoplasmic_Ring", bm_cr, mat_cyto, smooth=True)
+
+    # 2. NPC_Inner_Scaffold_Ring (8-fold symmetric transmembrane transport core at Z = 0.0)
+    bm_ir = bmesh.new()
+    add_torus(bm_ir, major_r=r_inner, minor_r=0.056, major_segs=32, minor_segs=10)
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        ca, sa = math.cos(a), math.sin(a)
+        add_smooth_chain(bm_ir, [(r_inner * ca, r_inner * sa, 0.0), (r_outer * ca, r_outer * sa, 0.0)], [0.050, 0.046], segs=10)
+        add_smooth_chain(bm_ir, [(r_outer * ca, r_outer * sa, -0.11), (r_outer * ca, r_outer * sa, 0.11)], [0.042, 0.042], segs=10)
+    add_mesh_obj("NPC_Inner_Scaffold_Ring", bm_ir, mat_inner, smooth=True)
+
+    # 3. NPC_Nuclear_Ring (8-fold symmetric inner ring at Blender Z = -0.11 -> glTF -Y)
+    bm_nr = bmesh.new()
+    add_torus(bm_nr, major_r=r_outer, minor_r=0.046, major_segs=32, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.11)))
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        add_icosphere(bm_nr, radius=0.068, center=(r_outer * math.cos(a), r_outer * math.sin(a), -0.12), subdivisions=2)
+    add_mesh_obj("NPC_Nuclear_Ring", bm_nr, mat_nuc, smooth=True)
+
+    # 4. NPC_Cytoplasmic_Filaments (8 curved cargo-catching filaments radiating upward into +Y cytosol)
+    bm_cf = bmesh.new()
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        ca, sa = math.cos(a), math.sin(a)
+        pts = [
+            (r_outer * ca, r_outer * sa, 0.14),
+            ((r_outer + 0.05) * ca, (r_outer + 0.05) * sa, 0.28),
+            ((r_outer - 0.04) * ca, (r_outer - 0.04) * sa, 0.43),
+        ]
+        add_smooth_chain(bm_cf, pts, [0.024, 0.018, 0.014], segs=8)
+    add_mesh_obj("NPC_Cytoplasmic_Filaments", bm_cf, mat_fil, smooth=True)
+
+    # 5. NPC_FG_Channel_Mesh (translucent central FG-repeat selective hydrogel sieve)
+    bm_fg = bmesh.new()
+    for k in range(4):
+        a = k * (math.pi / 4.0)
+        ca, sa = math.cos(a), math.sin(a)
+        add_smooth_chain(bm_fg, [(-0.22 * ca, -0.22 * sa, 0.02), (0.0, 0.0, -0.02), (0.22 * ca, 0.22 * sa, 0.02)], [0.014, 0.018, 0.014], segs=6)
+    add_uv_sphere(bm_fg, radius=0.21, center=(0, 0, 0), segs=18, rings=10, scale=(1.0, 1.0, 0.22))
+    add_mesh_obj("NPC_FG_Channel_Mesh", bm_fg, mat_fg, smooth=True)
+
+    # 6. NPC_Nuclear_Basket (8 struts converging downward from nuclear ring onto distal terminal ring at Z = -0.50)
+    bm_bk = bmesh.new()
+    r_distal = 0.21
+    for k in range(8):
+        a = k * (2.0 * math.pi / 8.0)
+        ca, sa = math.cos(a), math.sin(a)
+        pts = [
+            (r_outer * ca, r_outer * sa, -0.14),
+            (0.32 * ca, 0.32 * sa, -0.32),
+            (r_distal * ca, r_distal * sa, -0.50),
+        ]
+        add_smooth_chain(bm_bk, pts, [0.022, 0.018, 0.018], segs=8)
+    add_torus(bm_bk, major_r=r_distal, minor_r=0.028, major_segs=24, minor_segs=8, matrix=Matrix.Translation((0, 0, -0.50)))
+    add_mesh_obj("NPC_Nuclear_Basket", bm_bk, mat_bask, smooth=True)
+    export_glb("nuclear_pore_complex.glb")
+
+
 def main():
     for old in ("nucleus_lower.glb", "nucleus_lid.glb", "mitochondrion.glb", "virus_particle.glb", "virus_capsid.glb"):
         p = OUT / old
@@ -968,8 +1193,11 @@ def main():
     build_dna_polymerase_clamp()
     build_atp_energy_star()
     build_dynein_motor()
+    build_ribosome_translation()
+    build_atp_synthase()
+    build_nuclear_pore_complex()
     total_kb = sum(p.stat().st_size for p in OUT.glob("*.glb")) / 1024.0
-    print(f"All 20 v3 GLB models built successfully. Total payload: {total_kb:.1f} KB")
+    print(f"All 23 v3 GLB models built successfully. Total payload: {total_kb:.1f} KB")
 
 
 if __name__ == "__main__":
