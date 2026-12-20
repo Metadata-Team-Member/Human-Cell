@@ -1428,6 +1428,307 @@ def build_nuclear_pore_complex():
     add_mesh_obj("NPC_Nuclear_Basket", bm_bk, mat_bask, smooth=True)
     export_glb("nuclear_pore_complex.glb")
 
+# ---------------------------------------------------------------------------
+# 24. RNA Polymerase II (Crab-Claw Transcription Complex, v6 — sleek precision)
+#     Local X = DNA template channel; nascent mRNA exits +Y / -X (glTF) = +Z / -X (Blender)
+#     Child meshes: RNAP_Clamp_Upper, RNAP_Core_Lower, RNAP_Active_Site_Mg,
+#                   RNAP_Exit_Channel_Collar, RNAP_CTD_Tail
+# ---------------------------------------------------------------------------
+def build_rna_polymerase_ii():
+    reset_scene()
+    mat_upper = make_mat("RNAPUpperMat", "#38bdf8", roughness=0.28, metallic=0.10, emission="#0369a1", emission_strength=0.28)
+    mat_lower = make_mat("RNAPLowerMat", "#818cf8", roughness=0.30, metallic=0.10, emission="#4338ca", emission_strength=0.26)
+    mat_mg = make_mat("RNAPMgSiteMat", "#4ade80", roughness=0.18, metallic=0.18, emission="#16a34a", emission_strength=0.85)
+    mat_exit = make_mat("RNAPExitMat", "#2dd4bf", roughness=0.26, metallic=0.14, emission="#0f766e", emission_strength=0.36)
+    mat_ctd = make_mat("RNAPCTDMat", "#f472b6", roughness=0.24, metallic=0.12, emission="#db2777", emission_strength=0.46)
+
+    # 1. RNAP_Clamp_Upper — sleek curved Rpb1 upper crab-claw jaw gripping the DNA channel (+Z Blender)
+    bm_up = bmesh.new()
+    jaw_pts = [
+        (-0.24, -0.02, 0.09),
+        (-0.14, 0.08, 0.21),
+        (0.02, 0.13, 0.24),
+        (0.18, 0.09, 0.19),
+        (0.28, 0.03, 0.11),
+    ]
+    add_sleek_sweep(bm_up, jaw_pts, [0.038, 0.056, 0.062, 0.050, 0.030], segs=14, cap=True, oval_ratio=0.72, smooth_steps=3)
+    # Secondary outer Rpb1 alpha-helix ribs wrapping over the upper jaw
+    for dy_r, dz_r in ((-0.05, 0.04), (0.06, 0.03)):
+        r_pts = [
+            (-0.18, 0.04 + dy_r, 0.18 + dz_r),
+            (0.00, 0.12 + dy_r, 0.27 + dz_r),
+            (0.18, 0.06 + dy_r, 0.21 + dz_r),
+        ]
+        add_sleek_sweep(bm_up, r_pts, [0.014, 0.018, 0.013], segs=10, cap=True, smooth_steps=3)
+    # Front clamp rudder gripping across the DNA entry groove
+    add_sleek_sweep(bm_up, [(0.16, 0.09, 0.17), (0.21, 0.02, 0.08), (0.18, -0.05, 0.05)], [0.022, 0.016, 0.012], segs=10, cap=True, smooth_steps=3)
+    add_mesh_obj("RNAP_Clamp_Upper", bm_up, mat_upper, smooth=True)
+
+    # 2. RNAP_Core_Lower — slender sculpted Rpb2 base cradle + bridge helix rod spanning the active cleft
+    bm_lo = bmesh.new()
+    lo_pts = [
+        (-0.26, -0.02, -0.08),
+        (-0.14, -0.09, -0.19),
+        (0.03, -0.12, -0.21),
+        (0.19, -0.08, -0.17),
+        (0.28, -0.02, -0.09),
+    ]
+    add_sleek_sweep(bm_lo, lo_pts, [0.036, 0.052, 0.058, 0.046, 0.028], segs=14, cap=True, oval_ratio=0.72, smooth_steps=3)
+    # Back wall connecting upper & lower crab-claw jaws on -X
+    add_sleek_sweep(bm_lo, [(-0.25, -0.02, -0.08), (-0.28, -0.03, 0.01), (-0.24, -0.02, 0.09)], [0.034, 0.040, 0.034], segs=12, cap=True, smooth_steps=3)
+    # Crisp Bridge Helix bar spanning transversely across the transcription cleft
+    add_rod(bm_lo, (0.02, -0.12, -0.03), (0.02, 0.12, 0.03), 0.016, 0.016, segs=10)
+    add_mesh_obj("RNAP_Core_Lower", bm_lo, mat_lower, smooth=True)
+
+    # 3. RNAP_Active_Site_Mg — glowing catalytic Mg2+ ion pair + coordination ring deep inside cleft
+    bm_mg = bmesh.new()
+    add_icosphere(bm_mg, radius=0.028, center=(-0.03, 0.0, 0.01), subdivisions=2)
+    add_icosphere(bm_mg, radius=0.020, center=(0.03, 0.02, -0.01), subdivisions=2)
+    add_torus(bm_mg, major_r=0.052, minor_r=0.008, major_segs=22, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, 0.0)) @ Euler((0, math.pi / 2.0, 0), "XYZ").to_matrix().to_4x4())
+    add_mesh_obj("RNAP_Active_Site_Mg", bm_mg, mat_mg, smooth=True)
+
+    # 4. RNAP_Exit_Channel_Collar — sleek funnel collar where nascent mRNA exits (+Z / -X in Blender = +Y / -X in glTF)
+    bm_ex = bmesh.new()
+    m_ex = Matrix.Translation((-0.20, 0.0, 0.19)) @ Euler((0.0, -0.68, 0.0), "XYZ").to_matrix().to_4x4()
+    add_torus(bm_ex, major_r=0.058, minor_r=0.013, major_segs=24, minor_segs=8, matrix=m_ex)
+    add_torus(bm_ex, major_r=0.044, minor_r=0.010, major_segs=22, minor_segs=8, matrix=m_ex @ Matrix.Translation((0, 0, -0.045)))
+    for k in range(4):
+        ang = k * (math.pi / 2.0)
+        p0 = m_ex @ Vector((0.044 * math.cos(ang), 0.044 * math.sin(ang), -0.045))
+        p1 = m_ex @ Vector((0.058 * math.cos(ang), 0.058 * math.sin(ang), 0.0))
+        add_rod(bm_ex, p0, p1, 0.007, 0.007, segs=6)
+    add_mesh_obj("RNAP_Exit_Channel_Collar", bm_ex, mat_exit, smooth=True)
+
+    # 5. RNAP_CTD_Tail — delicate curving C-terminal domain phosphorylation tail with tiny P-beads
+    bm_ctd = bmesh.new()
+    ctd_pts = []
+    for k in range(16):
+        u = k / 15.0
+        tx = -0.26 - 0.24 * u + 0.04 * math.sin(u * math.pi * 2.2)
+        ty = -0.04 + 0.09 * math.sin(u * math.pi * 2.0)
+        tz = -0.04 + 0.36 * (u ** 1.15)
+        ctd_pts.append((tx, ty, tz))
+    add_sleek_sweep(bm_ctd, ctd_pts, [0.011 - 0.004 * (k / 15.0) for k in range(16)], segs=8, cap=True)
+    for k in (3, 6, 9, 12, 15):
+        add_icosphere(bm_ctd, radius=0.016, center=ctd_pts[k], subdivisions=1)
+    add_mesh_obj("RNAP_CTD_Tail", bm_ctd, mat_ctd, smooth=True)
+    export_glb("rna_polymerase_ii.glb")
+
+
+# ---------------------------------------------------------------------------
+# 25. Topoisomerase II (Homodimer DNA-Gate Enzyme, v6 — sleek precision)
+#     Local X = central DNA-passage channel (slides ahead of Helicase)
+#     Child meshes: Topo_ATPase_Gate_Left, Topo_ATPase_Gate_Right,
+#                   Topo_DNA_Gate_Arch, Topo_C_Gate_Base
+# ---------------------------------------------------------------------------
+def build_topoisomerase_ii():
+    reset_scene()
+    mat_atp_l = make_mat("TopoATPLeftMat", "#38bdf8", roughness=0.26, metallic=0.12, emission="#0284c7", emission_strength=0.30)
+    mat_atp_r = make_mat("TopoATPRightMat", "#2dd4bf", roughness=0.26, metallic=0.12, emission="#0f766e", emission_strength=0.30)
+    mat_arch = make_mat("TopoDNAArchMat", "#a78bfa", roughness=0.28, metallic=0.12, emission="#6d28d9", emission_strength=0.30)
+    mat_base = make_mat("TopoCBaseMat", "#f59e0b", roughness=0.26, metallic=0.14, emission="#b45309", emission_strength=0.36)
+
+    # 1 & 2. Paired curved N-terminal ATPase jaws (Left = -Y Blender, Right = +Y Blender) forming upper N-gate
+    for side, sgn, mat_s in (("Left", -1.0, mat_atp_l), ("Right", 1.0, mat_atp_r)):
+        bm_j = bmesh.new()
+        pts = [
+            (0.00, sgn * 0.21, 0.08),
+            (0.02, sgn * 0.24, 0.21),
+            (0.01, sgn * 0.16, 0.34),
+            (0.00, sgn * 0.045, 0.38),
+        ]
+        add_sleek_sweep(bm_j, pts, [0.026, 0.036, 0.032, 0.022], segs=12, cap=True, oval_ratio=0.76, smooth_steps=3)
+        # Subtle outer ATPase pocket nodule
+        add_icosphere(bm_j, radius=0.026, center=(0.02, sgn * 0.20, 0.28), subdivisions=2)
+        add_mesh_obj(f"Topo_ATPase_Gate_{side}", bm_j, mat_s, smooth=True)
+
+    # 3. Topo_DNA_Gate_Arch — sleek symmetric heart-like catalytic cleavage bridge around central X-axis cavity
+    bm_a = bmesh.new()
+    for sgn in (-1.0, 1.0):
+        a_pts = [
+            (0.00, sgn * 0.20, 0.08),
+            (-0.02, sgn * 0.25, -0.02),
+            (0.00, sgn * 0.20, -0.15),
+            (0.02, sgn * 0.11, -0.22),
+        ]
+        add_sleek_sweep(bm_a, a_pts, [0.028, 0.038, 0.032, 0.024], segs=12, cap=True, oval_ratio=0.74, smooth_steps=3)
+        # Inner catalytic WHIM cleavage bridge pinching gently toward central DNA channel
+        c_pts = [
+            (0.00, sgn * 0.21, 0.03),
+            (0.03, sgn * 0.13, 0.01),
+            (0.00, sgn * 0.08, -0.02),
+        ]
+        add_sleek_sweep(bm_a, c_pts, [0.018, 0.014, 0.011], segs=10, cap=True, smooth_steps=2)
+    # Slim axial DNA-guide ring inside the catalytic cavity (YZ plane, hole along X)
+    m_yz = Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
+    add_torus(bm_a, major_r=0.145, minor_r=0.011, major_segs=30, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, -0.03)) @ m_yz)
+    add_mesh_obj("Topo_DNA_Gate_Arch", bm_a, mat_arch, smooth=True)
+
+    # 4. Topo_C_Gate_Base — slender lower C-gate exit arch locking the bottom of the homodimer
+    bm_b = bmesh.new()
+    b_pts = [
+        (0.00, -0.13, -0.21),
+        (0.00, -0.08, -0.32),
+        (0.00, 0.00, -0.35),
+        (0.00, 0.08, -0.32),
+        (0.00, 0.13, -0.21),
+    ]
+    add_sleek_sweep(bm_b, b_pts, [0.022, 0.020, 0.024, 0.020, 0.022], segs=12, cap=True, oval_ratio=0.78, smooth_steps=3)
+    add_mesh_obj("Topo_C_Gate_Base", bm_b, mat_base, smooth=True)
+    export_glb("topoisomerase_ii.glb")
+
+
+# ---------------------------------------------------------------------------
+# 26. Kinesin-1 Outward Microtubule Motor (v6 — sleek hand-over-hand walker)
+#     Walks along local +X (staggered heads); microtubule at -Y (glTF), cargo at +Y (glTF)
+#     Child meshes: Kinesin_Head_Left, Kinesin_Head_Right, Kinesin_Neck_Linker_Left,
+#                   Kinesin_Neck_Linker_Right, Kinesin_Coiled_Coil_Stalk, Kinesin_Cargo_Light_Chains
+# ---------------------------------------------------------------------------
+def build_kinesin_motor():
+    reset_scene()
+    mat_head = make_mat("KinesinHeadMat", "#fb923c", roughness=0.26, metallic=0.12, emission="#c2410c", emission_strength=0.36)
+    mat_neck = make_mat("KinesinNeckMat", "#facc15", roughness=0.24, metallic=0.14, emission="#ca8a04", emission_strength=0.44)
+    mat_stalk = make_mat("KinesinStalkMat", "#2dd4bf", roughness=0.26, metallic=0.16, emission="#0f766e", emission_strength=0.34)
+    mat_cargo = make_mat("KinesinCargoMat", "#38bdf8", roughness=0.26, metallic=0.14, emission="#0284c7", emission_strength=0.38)
+
+    # 1 & 2. Staggered sleek teardrop/kidney motor heads (Left trailing at -X, Right leading at +X)
+    head_specs = [
+        ("Left", -0.105, -0.048, -0.37),
+        ("Right", 0.105, 0.048, -0.34),
+    ]
+    for side, hx, hy, hz in head_specs:
+        bm_h = bmesh.new()
+        h_pts = [
+            (hx - 0.055, hy, hz - 0.015),
+            (hx - 0.010, hy, hz + 0.018),
+            (hx + 0.045, hy, hz + 0.010),
+            (hx + 0.070, hy, hz - 0.020),
+        ]
+        add_sleek_sweep(bm_h, h_pts, [0.022, 0.042, 0.036, 0.018], segs=12, cap=True, oval_ratio=0.72, smooth_steps=3)
+        # Subtle microtubule-binding foot ridge underneath
+        add_rod(bm_h, (hx - 0.035, hy, hz - 0.038), (hx + 0.045, hy, hz - 0.038), 0.011, 0.011, segs=8)
+        add_mesh_obj(f"Kinesin_Head_{side}", bm_h, mat_head, smooth=True)
+
+        # 3 & 4. Delicate articulated neck-linker ribbons sweeping smoothly up to coiled-coil neck
+        bm_n = bmesh.new()
+        n_pts = [
+            (hx, hy, hz + 0.032),
+            (hx * 0.55, hy * 0.65, -0.24),
+            (hx * 0.16, hy * 0.20, -0.15),
+            (0.0, 0.0, -0.11),
+        ]
+        add_sleek_sweep(bm_n, n_pts, [0.011, 0.0095, 0.0095, 0.010], segs=8, cap=True, smooth_steps=3)
+        add_mesh_obj(f"Kinesin_Neck_Linker_{side}", bm_n, mat_neck, smooth=True)
+
+    # 5. Kinesin_Coiled_Coil_Stalk — crisp twin-helix braided alpha-helical stalk rising smoothly upward
+    bm_st = bmesh.new()
+    for phase in (0.0, math.pi):
+        st_pts = []
+        for k in range(28):
+            u = k / 27.0
+            ang = phase + u * math.pi * 5.5
+            r_braid = 0.014
+            st_pts.append((r_braid * math.cos(ang), r_braid * math.sin(ang), -0.12 + u * 0.46))
+        add_sleek_sweep(bm_st, st_pts, 0.009, segs=8, cap=True)
+    add_mesh_obj("Kinesin_Coiled_Coil_Stalk", bm_st, mat_stalk, smooth=True)
+
+    # 6. Kinesin_Cargo_Light_Chains — sleek forked TPR light-chain cargo adaptor cradle at top (+Z Blender = +Y glTF)
+    bm_c = bmesh.new()
+    for sgn in (-1.0, 1.0):
+        c_pts = [
+            (0.0, 0.0, 0.33),
+            (sgn * 0.065, 0.0, 0.39),
+            (sgn * 0.115, 0.0, 0.44),
+        ]
+        add_sleek_sweep(bm_c, c_pts, [0.014, 0.017, 0.013], segs=10, cap=True, smooth_steps=3)
+        add_icosphere(bm_c, radius=0.022, center=(sgn * 0.12, 0.0, 0.445), subdivisions=2)
+    add_torus(bm_c, major_r=0.115, minor_r=0.012, major_segs=28, minor_segs=8, matrix=Matrix.Translation((0.0, 0.0, 0.445)))
+    add_mesh_obj("Kinesin_Cargo_Light_Chains", bm_c, mat_cargo, smooth=True)
+    export_glb("kinesin_motor.glb")
+
+
+# ---------------------------------------------------------------------------
+# 27. IgG Antibody (Y-Shaped Immunoglobulin G, v6 — sleek structural ribbons)
+#     Fc stem along -Y (glTF), Fab arms spread in XY plane (+Y, +/-X in glTF)
+#     Child meshes: IgG_Fc_Stem, IgG_Hinge_Disulfide, IgG_Fab_Arm_Left,
+#                   IgG_Fab_Arm_Right, IgG_Paratope_Tip_Left, IgG_Paratope_Tip_Right
+# ---------------------------------------------------------------------------
+def build_antibody_igg():
+    reset_scene()
+    mat_fc = make_mat("IgGFcMat", "#38bdf8", roughness=0.26, metallic=0.12, emission="#0284c7", emission_strength=0.30)
+    mat_hinge = make_mat("IgGHingeMat", "#facc15", roughness=0.20, metallic=0.18, emission="#ca8a04", emission_strength=0.55)
+    mat_fab = make_mat("IgGFabMat", "#2dd4bf", roughness=0.26, metallic=0.12, emission="#0f766e", emission_strength=0.32)
+    mat_tip = make_mat("IgGParatopeMat", "#4ade80", roughness=0.20, metallic=0.16, emission="#16a34a", emission_strength=0.72)
+
+    # 1. IgG_Fc_Stem — sleek twin parallel heavy-chain constant domains (CH2 + CH3) along -Z Blender (-Y glTF)
+    bm_fc = bmesh.new()
+    for sgn in (-1.0, 1.0):
+        # CH3 lower domain + CH2 upper domain sculpted as slim linked beta-barrel beads
+        pts = [
+            (sgn * 0.042, 0.0, -0.44),
+            (sgn * 0.048, 0.0, -0.34),
+            (sgn * 0.036, 0.0, -0.24),
+            (sgn * 0.048, 0.0, -0.14),
+            (sgn * 0.036, 0.0, -0.04),
+        ]
+        add_sleek_sweep(bm_fc, pts, [0.018, 0.030, 0.016, 0.030, 0.017], segs=12, cap=True, oval_ratio=0.72, smooth_steps=3)
+    add_mesh_obj("IgG_Fc_Stem", bm_fc, mat_fc, smooth=True)
+
+    # 2. IgG_Hinge_Disulfide — slender flexible hinge bridge + twin crisp golden disulfide (S-S) cross-bars
+    bm_hg = bmesh.new()
+    for sgn in (-1.0, 1.0):
+        add_sleek_sweep(bm_hg, [(sgn * 0.036, 0.0, -0.04), (sgn * 0.055, 0.0, 0.03), (sgn * 0.095, 0.0, 0.09)], [0.014, 0.012, 0.013], segs=10, cap=True, smooth_steps=3)
+    add_rod(bm_hg, (-0.046, 0.0, -0.01), (0.046, 0.0, -0.01), 0.008, 0.008, segs=8)
+    add_rod(bm_hg, (-0.055, 0.0, 0.025), (0.055, 0.0, 0.025), 0.008, 0.008, segs=8)
+    add_mesh_obj("IgG_Hinge_Disulfide", bm_hg, mat_hinge, smooth=True)
+
+    # 3-6. Articulated Fab Arms (Left = -X, Right = +X) with distinct Heavy + Light chains & glowing Paratope cups
+    for side, sgn in (("Left", -1.0), ("Right", 1.0)):
+        bm_f = bmesh.new()
+        dir_v = Vector((sgn * 0.68, 0.0, 0.73)).normalized()
+        perp_v = Vector((-sgn * 0.73, 0.0, 0.68)).normalized()
+        origin = Vector((sgn * 0.092, 0.0, 0.088))
+
+        # Inner Heavy Chain (CH1 + VH)
+        hc_pts = [
+            origin + dir_v * 0.00,
+            origin + dir_v * 0.11 + perp_v * 0.012,
+            origin + dir_v * 0.21,
+            origin + dir_v * 0.31 + perp_v * 0.012,
+            origin + dir_v * 0.40,
+        ]
+        add_sleek_sweep(bm_f, hc_pts, [0.015, 0.027, 0.015, 0.026, 0.015], segs=12, cap=True, oval_ratio=0.72, smooth_steps=3)
+
+        # Outer Light Chain (CL + VL) running cleanly parallel alongside the Heavy Chain
+        lc_off = -perp_v * 0.068
+        lc_pts = [
+            origin + lc_off + dir_v * 0.04,
+            origin + lc_off + dir_v * 0.13,
+            origin + lc_off + dir_v * 0.22,
+            origin + lc_off + dir_v * 0.31,
+            origin + lc_off + dir_v * 0.39,
+        ]
+        add_sleek_sweep(bm_f, lc_pts, [0.013, 0.024, 0.014, 0.024, 0.014], segs=12, cap=True, oval_ratio=0.72, smooth_steps=3)
+
+        # Fine inter-chain disulfide link between Heavy and Light chain
+        add_rod(bm_f, origin + dir_v * 0.08, origin + lc_off + dir_v * 0.08, 0.007, 0.007, segs=6)
+        add_mesh_obj(f"IgG_Fab_Arm_{side}", bm_f, mat_fab, smooth=True)
+
+        # Glowing concave Paratope antigen-binding pocket cup at the Fab tip
+        bm_t = bmesh.new()
+        tip_center = origin + dir_v * 0.425 + lc_off * 0.5
+        cup_pts = [
+            tip_center - perp_v * 0.048 + dir_v * 0.032,
+            tip_center - perp_v * 0.028 - dir_v * 0.005,
+            tip_center + dir_v * (-0.015),
+            tip_center + perp_v * 0.028 - dir_v * 0.005,
+            tip_center + perp_v * 0.048 + dir_v * 0.032,
+        ]
+        add_sleek_sweep(bm_t, cup_pts, [0.012, 0.017, 0.020, 0.017, 0.012], segs=10, cap=True, smooth_steps=3)
+        add_mesh_obj(f"IgG_Paratope_Tip_{side}", bm_t, mat_tip, smooth=True)
+
+    export_glb("antibody_igg.glb")
+
 def main():
     for old in ("nucleus_lower.glb", "nucleus_lid.glb", "mitochondrion.glb", "virus_particle.glb", "virus_capsid.glb"):
         p = OUT / old
@@ -1455,9 +1756,21 @@ def main():
     build_ribosome_translation()
     build_atp_synthase()
     build_nuclear_pore_complex()
+    build_rna_polymerase_ii()
+    build_topoisomerase_ii()
+    build_kinesin_motor()
+    build_antibody_igg()
     total_kb = sum(p.stat().st_size for p in OUT.glob("*.glb")) / 1024.0
-    print(f"All 23 v3 GLB models built successfully. Total payload: {total_kb:.1f} KB")
+    print(f"All 27 v6 GLB models built successfully. Total payload: {total_kb:.1f} KB")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--only-v6" in sys.argv:
+        build_rna_polymerase_ii()
+        build_topoisomerase_ii()
+        build_kinesin_motor()
+        build_antibody_igg()
+        print("Built 4 new v6 GLB models cleanly.")
+    else:
+        main()
