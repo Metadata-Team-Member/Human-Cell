@@ -1022,7 +1022,7 @@ btnLabelMode.addEventListener("click", () => {
   btnLabelMode.textContent = labels[state.labelMode];
 });
 
-btnWholeCell.addEventListener("click", () => {
+btnWholeCell?.addEventListener("click", () => {
   releasePointerLock();
   state.wholeCell = !state.wholeCell;
   btnWholeCell.setAttribute("aria-pressed", state.wholeCell ? "true" : "false");
