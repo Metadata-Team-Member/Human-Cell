@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { VIRUSES } from "./organelles.js";
 import { make3DLabel, cloneRig } from "./cellMachinery.js";
-import { iggDefenceState } from "./controlsMath.js";
+import { iggDefenceState, shouldShowIggPatrolLabel } from "./controlsMath.js";
 
 /**
  * Extracellular 4-Virus Staging Zone + Follow-Along Multi-Virus Attack Engine.
@@ -61,22 +61,34 @@ export function createVirusSystem(models, onRegisterPickable) {
     onRegisterPickable(`virus:${v.id}`, mesh);
   }
 
-  // Bacterial Cell Wall target slab (visible ONLY during complex_phage syringe demo!)
+  // Sleek 3D cutaway prokaryotic bacterium host (visible ONLY during complex_phage syringe demo!)
   const bactWall = new THREE.Group();
-  bactWall.position.set(9.2, -0.82, 2.55);
+  bactWall.position.set(9.2, -0.68, 2.55);
   bactWall.visible = false;
-  const bactSlab = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15, 1.25, 0.34, 24),
-    new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.35, roughness: 0.45 })
-  );
-  const bactPeptido = new THREE.Mesh(
-    new THREE.TorusGeometry(1.16, 0.045, 8, 32),
-    new THREE.MeshStandardMaterial({ color: 0x86efac, emissive: 0x22c55e, emissiveIntensity: 0.5 })
-  );
-  bactPeptido.rotation.x = Math.PI / 2;
-  bactPeptido.position.y = 0.16;
-  bactWall.add(bactSlab, bactPeptido);
+  let bactFlagellum = null;
+  if (models.bacterium_host) {
+    const bactRig = cloneRig(models.bacterium_host);
+    bactRig.scale.setScalar(1.05);
+    bactFlagellum = bactRig.getObjectByName("Bact_Flagellum");
+    bactWall.add(bactRig);
+  } else {
+    const bactSlab = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.25, 0.34, 24),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.35, roughness: 0.45 })
+    );
+    const bactPeptido = new THREE.Mesh(
+      new THREE.TorusGeometry(1.16, 0.045, 8, 32),
+      new THREE.MeshStandardMaterial({ color: 0x86efac, emissive: 0x22c55e, emissiveIntensity: 0.5 })
+    );
+    bactPeptido.rotation.x = Math.PI / 2;
+    bactPeptido.position.y = 0.16;
+    bactWall.add(bactSlab, bactPeptido);
+  }
+  const bactLabel = make3DLabel("Prokaryotic Bacterium (E. coli) · No Nucleus · Circular DNA", "#86efac", 1.55);
+  bactLabel.position.set(0, -0.92, 0.35);
+  bactWall.add(bactLabel);
   root.add(bactWall);
+  const phageFollowOffset = new THREE.Vector3(0.45, 0.62, 2.65);
 
   // -------------------------------------------------------------------------
   // 2. Active Attack Actors (shown ONLY during a launched attack)
@@ -515,29 +527,32 @@ export function createVirusSystem(models, onRegisterPickable) {
     }
 
     // -----------------------------------------------------------------------
-    // D. Complex Bacteriophage — Syringe Injection on Bacterial Cell Wall!
+    // D. Complex Bacteriophage — Syringe Injection on Cutaway Prokaryotic Bacterium!
     // -----------------------------------------------------------------------
     else if (attackType === "complex_phage") {
       bactWall.visible = true;
       actorComplex.visible = true;
+      if (bactFlagellum) {
+        bactFlagellum.rotation.x = elapsed * 6.5 * motionScale;
+      }
       const baseX = 9.2;
       const baseZ = 2.55;
       if (st === 0) {
-        // Descend and lock 6 tail fibres onto bacterial cell wall
-        actorComplex.position.set(baseX, THREE.MathUtils.lerp(1.15, 0.02, u), baseZ);
+        // Descend and lock 6 tail fibres onto top emerald peptidoglycan wall (y ≈ -0.03)
+        actorComplex.position.set(baseX, THREE.MathUtils.lerp(1.25, 0.26, u), baseZ);
         actorComplex.scale.setScalar(bioScale);
-        focusPos.set(baseX, 0.25, baseZ);
-        setActionLabel("6 Tail Fibres Anchoring on Bacterial Wall", "#fb7185", baseX, 1.25, baseZ);
+        focusPos.set(baseX, -0.18, baseZ);
+        setActionLabel("6 Tail Fibres Anchoring on Peptidoglycan Wall", "#fb7185", baseX, 1.12, baseZ);
       } else if (st === 1) {
-        // Helical Tail Sheath contracts like a spring!
+        // Helical Tail Sheath contracts like a syringe!
         const compress = 1.0 - u * 0.34;
-        actorComplex.position.set(baseX, 0.02 - u * 0.16, baseZ);
+        actorComplex.position.set(baseX, 0.26 - u * 0.14, baseZ);
         actorComplex.scale.set(BIO_SCALE * (1 + u * 0.10), BIO_SCALE * compress, BIO_SCALE * (1 + u * 0.10));
-        focusPos.set(baseX, 0.0, baseZ);
-        setActionLabel("Tail Sheath Contracting Like a Syringe!", "#f97316", baseX, 1.15, baseZ);
+        focusPos.set(baseX, -0.25, baseZ);
+        setActionLabel("Tail Sheath Contracting Like a Syringe!", "#f97316", baseX, 1.02, baseZ);
       } else {
-        // Pressurised DNA shoots straight down through the core tube into bacterium!
-        actorComplex.position.set(baseX, -0.14, baseZ);
+        // Pressurised viral DNA shoots straight down into the open cutaway bacterial cytoplasm!
+        actorComplex.position.set(baseX, 0.12, baseZ);
         actorComplex.scale.set(BIO_SCALE * 1.08, BIO_SCALE * 0.66, BIO_SCALE * 1.08);
         for (let i = 0; i < 10; i++) {
           const p = streamParts[i];
@@ -545,28 +560,31 @@ export function createVirusSystem(models, onRegisterPickable) {
           p.visible = lu > 0.02;
           if (p.visible) {
             p.position.set(
-              baseX + Math.sin(lu * 10 + i) * 0.08 * lu,
-              THREE.MathUtils.lerp(0.18, -1.25, lu),
-              baseZ + Math.cos(lu * 10 + i) * 0.08 * lu
+              baseX + Math.sin(lu * 10 + i) * 0.05 * lu,
+              THREE.MathUtils.lerp(0.06, -0.88, lu),
+              baseZ + Math.cos(lu * 10 + i) * 0.05 * lu
             );
           }
         }
-        focusPos.set(baseX, -0.35, baseZ);
-        setActionLabel("Viral DNA Injected Straight Into Bacterium", "#fde047", baseX, 1.05, baseZ);
+        focusPos.set(baseX, -0.34, baseZ);
+        setActionLabel("Viral DNA Injected Into Bacterial Cytoplasm", "#fde047", baseX, 0.96, baseZ);
       }
     }
 
-    const followDistance = st <= 0
-      ? THREE.MathUtils.lerp(4.6, 1.15, u)
-      : attackType === "polyhedral" && st >= 4
-        ? 1.05
-        : 1.15;
+    const followDistance = attackType === "complex_phage"
+      ? (st <= 0 ? THREE.MathUtils.lerp(4.0, 2.75, u) : 2.75)
+      : st <= 0
+        ? THREE.MathUtils.lerp(4.6, 1.15, u)
+        : attackType === "polyhedral" && st >= 4
+          ? 1.05
+          : 1.15;
+    const followOffsetOverride = attackType === "complex_phage" ? phageFollowOffset : null;
     const viralHijack = attackType === "polyhedral" && st >= 4;
     const viralMix = !viralHijack ? 0 : st >= 5 ? 1 : u;
     const viralPore = attackType === "polyhedral" && st === 4;
     const ribosomeHijack = (attackType === "polyhedral" && st === 5) || (attackType === "spherical" && st === 2);
     const igg = iggDefenceState({ deployed: iggHold, distance: iggHold ? 0.2 : Infinity, attackStage: st });
-    return { focusPos, forceNucleusTransparent, followDistance, viralHijack, viralMix, viralPore, ribosomeHijack, iggBlocked: igg.blocked, iggLabel: igg.label };
+    return { focusPos, forceNucleusTransparent, followDistance, followOffset: followOffsetOverride, viralHijack, viralMix, viralPore, ribosomeHijack, iggBlocked: igg.blocked, iggLabel: igg.label };
   }
 
   return { root, update };
@@ -613,7 +631,7 @@ export function createAntibodyPatrol(template) {
   group.add(label);
   let nearest = Infinity;
 
-  function update(elapsed, dt, targets, deployed, motionScale = 1) {
+  function update(elapsed, dt, targets, deployed, motionScale = 1, attackActive = false, showAmbientLabel = true) {
     nearest = Infinity;
     const pace = Math.max(motionScale, 0.2);
     agents.forEach((agent, i) => {
@@ -653,7 +671,7 @@ export function createAntibodyPatrol(template) {
       attackStage: null
     });
     label.material.opacity = deployed ? 0.96 : 0.7;
-    label.visible = true;
+    label.visible = shouldShowIggPatrolLabel(attackActive) && showAmbientLabel;
     if (defence.label !== label.userData.caption) {
       const fresh = make3DLabel(defence.label, "#fde047", 1.35);
       const nextMap = fresh.material.map;

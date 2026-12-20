@@ -12,7 +12,7 @@ import {
   VIRUS_ATTACK_TIMELINES,
   evaluateVirusAttack
 } from "../src/timelines.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit, pickClosestToView, kinesinHandPose, kinesinTrackProgress, iggDefenceState } from "../src/controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, spriteScaleFactor, isInteractInFront, interactSearchLimit, pickClosestToView, kinesinHandPose, kinesinTrackProgress, iggDefenceState, getFocusVisibility, shouldShowIggPatrolLabel } from "../src/controlsMath.js";
 import { MITO_LABELS } from "../src/cellMachinery.js";
 
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -182,9 +182,9 @@ test("v4 molecular models are loaded with a settled fallback and cache key", () 
     assert.match(mainSrc, new RegExp(`"${name}"`));
   }
   assert.match(mainSrc, /Promise\.allSettled/);
-  assert.match(indexHtml, /styles\.css\?v=6/);
-  assert.match(indexHtml, /app\.js\?v=6/);
-  assert.match(mainSrc, /glb\?v=6/);
+  assert.match(indexHtml, /styles\.css\?v=7/);
+  assert.match(indexHtml, /app\.js\?v=7/);
+  assert.match(mainSrc, /glb\?v=7/);
 });
 
 test("v6 enzymes, kinesin, and IgG are loaded and their state machines behave", () => {
@@ -272,4 +272,63 @@ test("Protein Synthesis [F] prefers the centred hero ribosome over a nearer side
   assert.match(mainSrc, /pickClosestToView/);
   assert.match(stylesSrc, /--npc-clearance:\s*104px/);
   assert.match(stylesSrc, /--npc-clearance:\s*176px/);
+});
+
+test("v7 cache-busting, HUD buttons, and bacterium_host model are wired", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const mainSrc = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const virusSrc = readFileSync(new URL("../src/virusEngine.js", import.meta.url), "utf8");
+  assert.match(html, /css\/styles\.css\?v=7/);
+  assert.match(html, /js\/app\.js\?v=7/);
+  assert.match(html, /id="btn-label-mode"/);
+  assert.match(html, /id="btn-whole-cell"/);
+  assert.match(html, /id="btn-igg"/);
+  assert.match(html, /id="btn-drawer-toggle"/);
+  assert.match(html, /id="btn-focus-mode"/);
+  assert.match(mainSrc, /"bacterium_host"/);
+  assert.match(mainSrc, /\.glb\?v=7/);
+  assert.match(virusSrc, /models\.bacterium_host/);
+  assert.match(virusSrc, /Bact_Flagellum/);
+});
+
+test("Clean Focus Mode hides clutter during active animations and restores during exploration or Surroundings", () => {
+  // DNA Replication in Clean Focus Mode
+  const dnaClean = getFocusVisibility({ activeZone: "nucleus", insideNucleusUI: true, attackType: null, focusMode: true });
+  assert.equal(dnaClean.isAnimationActive, true);
+  assert.equal(dnaClean.cleanFocus, true);
+  assert.equal(dnaClean.showNucleusInterior, false);
+  assert.equal(dnaClean.showNpcCallouts, false);
+  assert.equal(dnaClean.showInteractPrompt, false);
+  assert.equal(dnaClean.showBackgroundLabels, false);
+
+  // DNA Replication toggled to Surroundings
+  const dnaSurround = getFocusVisibility({ activeZone: "nucleus", insideNucleusUI: true, attackType: null, focusMode: false });
+  assert.equal(dnaSurround.cleanFocus, false);
+  assert.equal(dnaSurround.showNucleusInterior, true);
+  assert.equal(dnaSurround.showNpcCallouts, true);
+  assert.equal(dnaSurround.showInteractPrompt, true);
+  assert.equal(dnaSurround.showBackgroundLabels, true);
+
+  // Virus Attack in Clean Focus Mode
+  const virusClean = getFocusVisibility({ activeZone: "viruses", insideNucleusUI: false, attackType: "complex_phage", focusMode: true });
+  assert.equal(virusClean.isAnimationActive, true);
+  assert.equal(virusClean.cleanFocus, true);
+  assert.equal(virusClean.showNucleusInterior, true);
+  assert.equal(virusClean.showNpcCallouts, false);
+  assert.equal(virusClean.showInteractPrompt, false);
+  assert.equal(virusClean.showBackgroundLabels, false);
+
+  // Free exploration auto-restores everything even with focusMode=true
+  const explore = getFocusVisibility({ activeZone: "overview", insideNucleusUI: false, attackType: null, focusMode: true });
+  assert.equal(explore.isAnimationActive, false);
+  assert.equal(explore.cleanFocus, false);
+  assert.equal(explore.showNucleusInterior, true);
+  assert.equal(explore.showNpcCallouts, true);
+  assert.equal(explore.showInteractPrompt, true);
+  assert.equal(explore.showBackgroundLabels, true);
+});
+
+test("IgG ambient patrol label stays hidden during an active virus attack to prevent duplicate stacked badges", () => {
+  assert.equal(shouldShowIggPatrolLabel(true), false);
+  assert.equal(shouldShowIggPatrolLabel(false), true);
 });

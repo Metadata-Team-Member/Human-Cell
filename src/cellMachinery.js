@@ -630,7 +630,7 @@ export function createNuclearMachinery() {
     sprite.position.set(x, y, z);
   }
 
-  function update(dnaState, elapsed, nuclearActivity, showLabels, motionScale = 1) {
+  function update(dnaState, elapsed, nuclearActivity, showLabels, motionScale = 1, cleanFocus = false) {
     const forkU = dnaState.forkProgress;
     const forkX = -spanX * 0.5 + spanX * forkU;
     const synthU = dnaState.synthesisProgress;
@@ -813,7 +813,7 @@ export function createNuclearMachinery() {
     setLbl(labels.leading, insideAlpha * (st === 3 ? 0.95 : 0), leadX, 0.52, 0.08);
     setLbl(labels.lagging, insideAlpha * (st === 3 ? 0.95 : 0), lagX, -0.52, 0.08);
     setLbl(labels.ligase, insideAlpha * (st === 4 ? 0.95 : 0), ligX, -0.52, 0.08);
-    setLbl(labels.rnapol, insideAlpha * (viral.active ? 0 : 0.90), rnapRig ? -0.05 : 0.2, rnapRig ? 0.28 : -0.55, rnapRig ? 0.12 : 0.45);
+    setLbl(labels.rnapol, insideAlpha * (viral.active || cleanFocus ? 0 : 0.90), rnapRig ? -0.05 : 0.2, rnapRig ? 0.28 : -0.55, rnapRig ? 0.12 : 0.45);
 
     if (helicaseRig) {
       const showH = viral.active || (forkU > 0.04 && forkU < 0.995);
@@ -1078,7 +1078,8 @@ export function createKinesinHighway(template) {
     });
   }
 
-  function update(elapsed, motionScale = 1) {
+  function update(elapsed, motionScale = 1, showLabels = true) {
+    label.visible = showLabels;
     const pace = Math.max(motionScale, 0.25);
     for (const walker of walkers) {
       const track = kinesinTrackProgress(elapsed * pace, walker.phase, 0.11);

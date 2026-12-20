@@ -173,3 +173,33 @@ export function iggDefenceState({ deployed = false, distance = Infinity, attackS
   }
   return { mode: "seeking", blocked: attackStage === 0, label: "✚ IgG seeking spikes" };
 }
+
+/**
+ * Clean Animation Focus Mode visibility flags.
+ * Automatically clears surrounding nuclear clutter, NPC callouts, [F] prompts,
+ * and unrelated background labels during DNA Replication or Virus Attacks when
+ * focusMode is on, and restores everything during free exploration or when toggled
+ * to Surroundings.
+ */
+export function getFocusVisibility({ activeZone = "overview", insideNucleusUI = false, attackType = null, focusMode = true } = {}) {
+  const inNucleus = activeZone === "nucleus" || Boolean(insideNucleusUI);
+  const hasAttack = Boolean(attackType);
+  const isAnimationActive = inNucleus || hasAttack;
+  const cleanFocus = isAnimationActive && Boolean(focusMode);
+  return {
+    isAnimationActive,
+    cleanFocus,
+    showNucleusInterior: !(inNucleus && !hasAttack && cleanFocus),
+    showNpcCallouts: !cleanFocus,
+    showInteractPrompt: !cleanFocus,
+    showBackgroundLabels: !cleanFocus
+  };
+}
+
+/**
+ * Ambient IgG patrol label stays hidden during an active virus attack so
+ * setActionLabel is the single clean IgG Neutralised badge on screen.
+ */
+export function shouldShowIggPatrolLabel(attackActive) {
+  return !attackActive;
+}

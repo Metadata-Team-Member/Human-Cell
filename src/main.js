@@ -14,7 +14,7 @@ import {
 } from "./timelines.js";
 import { createBilayerDemo, createMitochondriaMachinery, createNuclearMachinery, createTranslatingRibosome, createNuclearPores, watchLabels, updateLabelScales, createKinesinHighway } from "./cellMachinery.js";
 import { createVirusSystem, createAntibodyPatrol } from "./virusEngine.js";
-import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit, pickClosestToView } from "./controlsMath.js";
+import { MAX_PITCH_RAD, clampPitch, safeHorizontalRight, createScrubState, isInteractInFront, interactSearchLimit, pickClosestToView, getFocusVisibility } from "./controlsMath.js";
 
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -42,6 +42,7 @@ const tlCaption = document.getElementById("tl-caption");
 const btnPlay = document.getElementById("btn-play");
 const btnRestart = document.getElementById("btn-restart");
 const btnFollow = document.getElementById("btn-follow");
+const btnFocusMode = document.getElementById("btn-focus-mode");
 const btnStopAttack = document.getElementById("btn-stop-attack");
 const scrubber = document.getElementById("scrubber");
 const stepPillsEl = document.getElementById("step-pills");
@@ -71,6 +72,7 @@ const state = {
   attackTime: 0,
   attackPlaying: !reducedMotion,
   followVirus: true,
+  focusMode: true,
   iggDeployed: false,
 
   // Smooth autopilot flight
@@ -286,6 +288,7 @@ const nuclearMachinery = createNuclearMachinery();
 nucleusGroup.add(nuclearMachinery.group);
 
 let nucleusEnvelopeMesh = null;
+let nucleusInteriorMesh = null;
 let plasmaShell = null;
 let plasmaCutaway = null;
 let virusSystem = null;
@@ -325,13 +328,14 @@ const modelNames = [
   "rna_polymerase_ii",
   "topoisomerase_ii",
   "kinesin_motor",
-  "antibody_igg"
+  "antibody_igg",
+  "bacterium_host"
 ];
 
 function loadModel(name) {
   return new Promise((resolve, reject) => {
     loader.load(
-      `./assets/models/${name}.glb?v=6`,
+      `./assets/models/${name}.glb?v=7`,
       (gltf) => resolve(gltf.scene),
       undefined,
       (err) => reject(err)
@@ -385,8 +389,9 @@ async function loadAllModels() {
   }
 
   if (models.nucleus_interior) {
-    nucleusGroup.add(models.nucleus_interior);
-    registerPickable("org:nucleus", models.nucleus_interior);
+    nucleusInteriorMesh = models.nucleus_interior;
+    nucleusGroup.add(nucleusInteriorMesh);
+    registerPickable("org:nucleus", nucleusInteriorMesh);
   }
 
   if (models.mitochondrion_detailed) {
@@ -736,6 +741,10 @@ function syncTimelineUI() {
   const isAttack = Boolean(state.attackType);
   btnFollow.hidden = !isAttack;
   btnStopAttack.hidden = !isAttack;
+  if (btnFocusMode) {
+    btnFocusMode.textContent = state.focusMode ? "◎ Focus: Clean" : "◎ Focus: Surroundings";
+    btnFocusMode.setAttribute("aria-pressed", String(state.focusMode));
+  }
 
   if (isAttack) {
     const ev = evaluateVirusAttack(state.attackType, state.attackTime);
@@ -802,8 +811,9 @@ function buildNpcNodes() {
 }
 
 const projV = new THREE.Vector3();
-function updateNpcCallouts() {
-  if (state.labelMode === "off" || state.attackType || state.insideNucleusUI) {
+function updateNpcCallouts(focus) {
+  const showNpc = focus ? focus.showNpcCallouts : !(state.focusMode && (state.attackType || state.insideNucleusUI));
+  if (state.labelMode === "off" || !showNpc) {
     for (const n of npcNodes) n.el.hidden = true;
     return;
   }
@@ -946,10 +956,15 @@ function currentInteractTarget() {
   return id ? promptForKey(id) : null;
 }
 
-function updateInteractPrompt() {
-  const target = currentInteractTarget();
+function updateInteractPrompt(focus) {
   if (!interactPrompt) return;
-  if (!target || state.labelMode === "off" || state.drawerOpen) {
+  const showPrompt = focus ? focus.showInteractPrompt : !(state.focusMode && (state.attackType || state.insideNucleusUI));
+  if (!showPrompt || state.labelMode === "off" || state.drawerOpen) {
+    interactPrompt.hidden = true;
+    return;
+  }
+  const target = currentInteractTarget();
+  if (!target) {
     interactPrompt.hidden = true;
     return;
   }
@@ -1076,6 +1091,10 @@ btnRestart.addEventListener("click", () => {
 btnFollow.addEventListener("click", () => {
   state.followVirus = !state.followVirus;
   updateFollowBtn();
+});
+btnFocusMode?.addEventListener("click", () => {
+  state.focusMode = !state.focusMode;
+  syncTimelineUI();
 });
 btnStopAttack.addEventListener("click", () => {
   stopVirusAttack();
@@ -1229,8 +1248,9 @@ function animate() {
           camera.lookAt(res.focusPos);
           controls.target.copy(res.focusPos);
         } else {
+          const activeOffset = res.followOffset || followOffset;
           controls.target.lerp(res.focusPos, k);
-          followDesiredCam.copy(res.focusPos).addScaledVector(followOffset, dist / followOffset.length());
+          followDesiredCam.copy(res.focusPos).addScaledVector(activeOffset, dist / activeOffset.length());
           camera.position.lerp(followDesiredCam, k * 0.85);
         }
       }
@@ -1261,12 +1281,23 @@ function animate() {
     state.dnaTime = (state.dnaTime + dt * nuclearActivity) % DNA_DURATION;
     syncTimelineUI();
   }
+  const focus = getFocusVisibility({
+    activeZone: state.activeZone,
+    insideNucleusUI: state.insideNucleusUI,
+    attackType: state.attackType,
+    focusMode: state.focusMode
+  });
+  if (nucleusInteriorMesh) {
+    nucleusInteriorMesh.visible = focus.showNucleusInterior;
+  }
+  const showBgLabels = state.labelMode !== "off" && focus.showBackgroundLabels;
+
   const dnaState = evaluateDnaTimeline(state.dnaTime);
-  nuclearMachinery.update(dnaState, elapsed, nuclearActivity, state.labelMode !== "off" && !state.attackType, motionScale);
+  nuclearMachinery.update(dnaState, elapsed, nuclearActivity, state.labelMode !== "off" && !state.attackType, motionScale, focus.cleanFocus);
 
   for (const ribo of ribosomeRigs) {
     ribo.setHijack(ribosomeHijack && ribo.hijackable);
-    ribo.update(elapsed, state.labelMode !== "off", motionScale);
+    ribo.update(elapsed, showBgLabels || (ribosomeHijack && ribo.hijackable), motionScale);
   }
   if (poreSystem) {
     poreSystem.setTraffic({ viral: viralPore, mrna: nuclearMachinery.exportingMrna });
@@ -1280,20 +1311,20 @@ function animate() {
     poreSystem.update(elapsed, motionScale);
   }
 
-  if (kinesinHighway) kinesinHighway.update(elapsed, motionScale);
+  if (kinesinHighway) kinesinHighway.update(elapsed, motionScale, showBgLabels);
   if (antibodyPatrol) {
     const targets = state.iggDeployed && res && res.focusPos
       ? [iggAttackTarget.copy(res.focusPos), ...iggTargets]
       : iggTargets;
-    antibodyPatrol.update(elapsed, dt, targets, state.iggDeployed, motionScale);
+    antibodyPatrol.update(elapsed, dt, targets, state.iggDeployed, motionScale, Boolean(state.attackType), showBgLabels);
   }
 
   const animElapsed = motionScale ? elapsed : 0;
   const distToBilayer = camera.position.distanceTo(bilayerDemo.anchor);
-  bilayerDemo.update(animElapsed, distToBilayer, state.labelMode !== "off");
+  bilayerDemo.update(animElapsed, distToBilayer, showBgLabels);
 
   const distToMito = camera.position.distanceTo(heroMitoPos);
-  mitoMachinery.update(dt, elapsed, distToMito, state.labelMode !== "off", motionScale);
+  mitoMachinery.update(dt, elapsed, distToMito, showBgLabels, motionScale);
 
   if (pointerLocked && !following) {
     camera.getWorldDirection(lookDir);
@@ -1301,8 +1332,8 @@ function animate() {
   }
 
   controls.update();
-  updateNpcCallouts();
-  updateInteractPrompt();
+  updateNpcCallouts(focus);
+  updateInteractPrompt(focus);
   updateLabelScales(camera);
   renderer.render(scene, camera);
 }
@@ -1328,10 +1359,16 @@ window.__CELL_APP__ = {
     const ev = evaluateVirusAttack(type, sec);
     const res = virusSystem.update(ev, 2.0);
     if (res) {
+      const activeOffset = res.followOffset || followOffset;
+      const dist = res.followDistance || activeOffset.length();
       controls.target.copy(res.focusPos);
-      camera.position.copy(res.focusPos).add(followOffset);
+      camera.position.copy(res.focusPos).addScaledVector(activeOffset, dist / activeOffset.length());
       controls.update();
     }
+    syncTimelineUI();
+  },
+  setFocusMode(on) {
+    state.focusMode = Boolean(on);
     syncTimelineUI();
   },
   openDrawer,

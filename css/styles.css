@@ -472,3 +472,9 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
     color: var(--teal);
   }
 }
+
+#btn-focus-mode[aria-pressed="true"] {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(14, 116, 144, 0.42);
+  color: #e0f2fe;
+}
