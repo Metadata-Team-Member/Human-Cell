@@ -1729,6 +1729,151 @@ def build_antibody_igg():
 
     export_glb("antibody_igg.glb")
 
+# ---------------------------------------------------------------------------
+# 28. Prokaryotic Bacterium Host (E. coli-Style Rod Cutaway, v7 — sleek precision)
+#     Lengthwise along local X (-1.25..+1.25); top landing wall at +Y (glTF) = +Z (Blender) = +0.62
+#     Front cutaway window faces +Z (glTF) = -Y (Blender) to reveal cytoplasmic DNA injection!
+#     Child meshes: Bact_Cell_Wall_Outer, Bact_Plasma_Membrane_Inner, Bact_Nucleoid_DNA,
+#                   Bact_Plasmids, Bact_Ribosomes_70S, Bact_Pili_Fimbriae, Bact_Flagellum
+# ---------------------------------------------------------------------------
+def build_bacterium_host():
+    reset_scene()
+    mat_wall = make_mat("BactWallMat", "#16a34a", roughness=0.34, metallic=0.08, emission="#14532d", emission_strength=0.22)
+    mat_inner = make_mat("BactInnerMemMat", "#2dd4bf", roughness=0.30, metallic=0.10, emission="#0f766e", emission_strength=0.26)
+    mat_dna = make_mat("BactNucleoidMat", "#a78bfa", roughness=0.24, metallic=0.12, emission="#6d28d9", emission_strength=0.44)
+    mat_plasmid = make_mat("BactPlasmidMat", "#38bdf8", roughness=0.20, metallic=0.16, emission="#0284c7", emission_strength=0.62)
+    mat_ribo = make_mat("BactRibo70SMat", "#fde047", roughness=0.28, metallic=0.08, emission="#ca8a04", emission_strength=0.40)
+    mat_pili = make_mat("BactPiliMat", "#86efac", roughness=0.30, metallic=0.10, emission="#15803d", emission_strength=0.28)
+    mat_flag = make_mat("BactFlagellumMat", "#4ade80", roughness=0.24, metallic=0.16, emission="#16a34a", emission_strength=0.42)
+
+    def make_capsule_cutaway(radius, half_cyl, thickness):
+        bm = bmesh.new()
+        segs_u = 40
+        segs_v = 28
+        rings = []
+        # Parametric capsule along X from -(half_cyl+radius) to +(half_cyl+radius)
+        for i in range(segs_u + 1):
+            u = i / float(segs_u)
+            if u < 0.25:
+                t = u / 0.25
+                phi = t * (math.pi * 0.5)
+                x = -half_cyl - radius * math.cos(phi)
+                r = max(0.004, radius * math.sin(phi))
+            elif u <= 0.75:
+                t = (u - 0.25) / 0.50
+                x = -half_cyl + t * (2.0 * half_cyl)
+                r = radius
+            else:
+                t = (u - 0.75) / 0.25
+                phi = t * (math.pi * 0.5)
+                x = half_cyl + radius * math.sin(phi)
+                r = max(0.004, radius * math.cos(phi))
+            ring = []
+            for j in range(segs_v):
+                ang = j * (2.0 * math.pi / segs_v)
+                ring.append(bm.verts.new((x, r * math.cos(ang), r * math.sin(ang))))
+            rings.append(ring)
+        for i in range(segs_u):
+            for j in range(segs_v):
+                jn = (j + 1) % segs_v
+                bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][jn], rings[i][jn]))
+        # Cut open a clean front-viewing window facing -Y (Blender) = +Z (glTF)
+        # Keep top (+Z > 0.36) intact so the Bacteriophage lands cleanly on the peptidoglycan wall!
+        to_del = []
+        for f in bm.faces:
+            c = f.calc_center_median()
+            if abs(c.x) < 0.88 and c.y < -0.18 and -0.44 < c.z < 0.36:
+                to_del.append(f)
+        bmesh.ops.delete(bm, geom=to_del, context="FACES")
+        bmesh.ops.solidify(bm, geom=bm.faces[:] + bm.edges[:] + bm.verts[:], thickness=thickness)
+        return bm
+
+    # 1. Bact_Cell_Wall_Outer (peptidoglycan outer capsule, radius=0.62, length=2.48)
+    bm_wall = make_capsule_cutaway(radius=0.62, half_cyl=0.62, thickness=0.030)
+    add_mesh_obj("Bact_Cell_Wall_Outer", bm_wall, mat_wall, smooth=True)
+
+    # 2. Bact_Plasma_Membrane_Inner (thin inner lipid membrane lining cutaway)
+    bm_in = make_capsule_cutaway(radius=0.555, half_cyl=0.58, thickness=0.016)
+    add_mesh_obj("Bact_Plasma_Membrane_Inner", bm_in, mat_inner, smooth=True)
+
+    # 3. Bact_Nucleoid_DNA — sleek tangled supercoiled circular bacterial chromosome floating freely (no nucleus!)
+    bm_dna = bmesh.new()
+    dna_pts = []
+    n_pts = 96
+    for k in range(n_pts + 1):
+        t = (k / float(n_pts)) * 2.0 * math.pi
+        x = 0.56 * math.sin(t) + 0.14 * math.sin(3.0 * t + 0.5)
+        y = 0.04 + 0.22 * math.cos(2.0 * t) + 0.08 * math.sin(5.0 * t)
+        z = -0.02 + 0.24 * math.sin(2.0 * t + 0.7) * math.cos(t) + 0.07 * math.cos(4.0 * t)
+        dna_pts.append((x, y, z))
+    add_sleek_sweep(bm_dna, dna_pts, 0.016, segs=10, cap=False)
+    add_mesh_obj("Bact_Nucleoid_DNA", bm_dna, mat_dna, smooth=True)
+
+    # 4. Bact_Plasmids — 3 crisp small glowing circular plasmid DNA rings
+    bm_pl = bmesh.new()
+    for pos, rot, mr in (
+        ((-0.64, -0.08, 0.08), (0.55, 0.25, 0.1), 0.105),
+        ((0.68, -0.05, -0.08), (-0.45, 0.40, 0.2), 0.115),
+        ((0.18, -0.18, -0.24), (0.85, -0.30, 0.4), 0.090),
+    ):
+        m = Matrix.Translation(pos) @ Euler(rot, "XYZ").to_matrix().to_4x4()
+        add_torus(bm_pl, major_r=mr, minor_r=0.010, major_segs=26, minor_segs=8, matrix=m)
+    add_mesh_obj("Bact_Plasmids", bm_pl, mat_plasmid, smooth=True)
+
+    # 5. Bact_Ribosomes_70S — crisp tiny cytoplasmic 70S ribosome speckles
+    bm_rib = bmesh.new()
+    for i in range(26):
+        u = (i + 0.5) / 26.0
+        ang = i * 2.39996
+        rx = -0.82 + u * 1.64
+        rr = 0.18 + 0.24 * ((i % 4) / 3.0)
+        ry = 0.06 + rr * math.cos(ang) * 0.78
+        rz = rr * math.sin(ang) * 0.85
+        add_icosphere(bm_rib, radius=0.021, center=(rx, ry, rz), subdivisions=1)
+    add_mesh_obj("Bact_Ribosomes_70S", bm_rib, mat_ribo, smooth=True)
+
+    # 6. Bact_Pili_Fimbriae — delicate slender hair-like pili radiating from intact outer wall
+    bm_pili = bmesh.new()
+    for i in range(28):
+        u = (i + 0.5) / 28.0
+        x0 = -1.02 + u * 2.04
+        ang = i * 2.39996
+        # Compute capsule radius at x0
+        if abs(x0) <= 0.62:
+            r0 = 0.62
+        else:
+            dx = abs(x0) - 0.62
+            r0 = math.sqrt(max(0.02, 0.62 * 0.62 - dx * dx))
+        ny, nz = math.cos(ang), math.sin(ang)
+        # Skip the cutaway window & the top phage landing zone
+        if abs(x0) < 0.92 and ny < -0.15 and -0.46 < nz < 0.38:
+            continue
+        if abs(x0) < 0.42 and nz > 0.72:
+            continue
+        p0 = Vector((x0, r0 * ny, r0 * nz))
+        n_dir = Vector((0.18 * (1 if x0 >= 0 else -1), ny, nz)).normalized()
+        p1 = p0 + n_dir * 0.11 + Vector((0.03, 0.02 * nz, -0.02 * ny))
+        p2 = p0 + n_dir * 0.22 + Vector((0.06, 0.04 * nz, -0.03 * ny))
+        add_sleek_sweep(bm_pili, [p0, p1, p2], [0.0065, 0.0045, 0.0025], segs=6, cap=True, smooth_steps=2)
+    add_mesh_obj("Bact_Pili_Fimbriae", bm_pili, mat_pili, smooth=True)
+
+    # 7. Bact_Flagellum — sleek helical whip-like flagellum + rotary basal-body motor collar at -X pole
+    bm_fl = bmesh.new()
+    m_col = Matrix.Translation((-1.24, 0.0, 0.0)) @ Euler((0.0, math.pi / 2.0, 0.0), "XYZ").to_matrix().to_4x4()
+    add_torus(bm_fl, major_r=0.068, minor_r=0.015, major_segs=22, minor_segs=8, matrix=m_col)
+    add_torus(bm_fl, major_r=0.048, minor_r=0.012, major_segs=18, minor_segs=8, matrix=m_col @ Matrix.Translation((0, 0, -0.035)))
+    fl_pts, fl_rads = [], []
+    for k in range(44):
+        u = k / 43.0
+        fx = -1.24 - u * 1.48
+        amp = 0.02 + 0.16 * (u ** 0.85)
+        ang = u * 2.0 * math.pi * 2.6
+        fl_pts.append((fx, amp * math.cos(ang), amp * math.sin(ang)))
+        fl_rads.append(0.018 * (1.0 - 0.65 * u))
+    add_sleek_sweep(bm_fl, fl_pts, fl_rads, segs=10, cap=True)
+    add_mesh_obj("Bact_Flagellum", bm_fl, mat_flag, smooth=True)
+    export_glb("bacterium_host.glb")
+
 def main():
     for old in ("nucleus_lower.glb", "nucleus_lid.glb", "mitochondrion.glb", "virus_particle.glb", "virus_capsid.glb"):
         p = OUT / old
@@ -1760,13 +1905,17 @@ def main():
     build_topoisomerase_ii()
     build_kinesin_motor()
     build_antibody_igg()
+    build_bacterium_host()
     total_kb = sum(p.stat().st_size for p in OUT.glob("*.glb")) / 1024.0
-    print(f"All 27 v6 GLB models built successfully. Total payload: {total_kb:.1f} KB")
+    print(f"All 28 v7 GLB models built successfully. Total payload: {total_kb:.1f} KB")
 
 
 if __name__ == "__main__":
     import sys
-    if "--only-v6" in sys.argv:
+    if "--only-v7" in sys.argv:
+        build_bacterium_host()
+        print("Built bacterium_host.glb cleanly.")
+    elif "--only-v6" in sys.argv:
         build_rna_polymerase_ii()
         build_topoisomerase_ii()
         build_kinesin_motor()
